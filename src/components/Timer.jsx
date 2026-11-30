@@ -33,7 +33,15 @@ export default function Timer({ onShowDay, onShowVacations, onAddAbsence, onShow
 
   useEffect(() => {
     const interval = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(interval)
+    const onVisible = () => { if (!document.hidden) setNow(Date.now()) }
+    const onFocus = () => setNow(Date.now())
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onFocus)
+    return () => {
+      clearInterval(interval)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onFocus)
+    }
   }, [])
 
   const workDays = settings?.workDays || [1, 2, 3, 4, 5]
