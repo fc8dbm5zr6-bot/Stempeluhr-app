@@ -23,6 +23,19 @@ export function useTimer() {
   )
 
   useEffect(() => {
+    const handleVisibility = () => {
+      if (!document.hidden) setTick(t => t + 1)
+    }
+    const handleFocus = () => setTick(t => t + 1)
+    document.addEventListener('visibilitychange', handleVisibility)
+    window.addEventListener('focus', handleFocus)
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility)
+      window.removeEventListener('focus', handleFocus)
+    }
+  }, [])
+
+  useEffect(() => {
     if (openEntry) {
       setCurrentEntryId(openEntry.id)
       setStatus(openEntry.type === 'pause' ? 'paused' : 'running')
