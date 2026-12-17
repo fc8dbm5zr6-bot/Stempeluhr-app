@@ -76,6 +76,18 @@ export default function EditEntryModal({ entry, date, onClose, onDelete }) {
     }
 
     await db.timeEntries.update(entry.id, updates)
+
+    // Adjust previous entry's endTime to match new startTime
+    const allToday = await db.timeEntries.where('date').equals(date).toArray()
+    const sorted = allToday
+      .filter(e => e.id !== entry.id && e.endTime)
+      .sort((a, b) => new Date(a.startTime) - new Date(b.startTime))
+    const prev = sorted.filter(e => new Date(e.endTime) >= new Date(entry.startTime) && new Date(e.startTime) < newStart).pop()
+      || sorted.filter(e => new Date(e.endTime).getTime() === new Date(entry.startTime).getTime()).pop()
+    if (prev && new Date(prev.endTime).getTime() !== newStart.getTime()) {
+      await db.timeEntries.update(prev.id, { endTime: newStart.toISOString() })
+    }
+
     onClose()
   }
 
