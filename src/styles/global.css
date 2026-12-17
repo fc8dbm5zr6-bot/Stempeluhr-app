@@ -85,6 +85,11 @@ html {
 
 html {
   background: var(--bg);
+  height: 100%;
+}
+
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html, body { height: 100vh; }
 }
 
 body {
