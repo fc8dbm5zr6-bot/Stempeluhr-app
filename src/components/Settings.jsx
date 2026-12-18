@@ -104,10 +104,25 @@ export default function Settings() {
 
           {/* Weekly hours */}
           <label style={{ ...labelStyle, marginTop: 16 }}>Wochenstunden</label>
+          {(() => {
+            const today = toDateStr(new Date())
+            const activePT = (settings.partTimePeriods || []).find(p => today >= p.startDate && today <= p.endDate)
+            if (activePT) return (
+              <div style={{ background: 'rgba(10, 132, 255, 0.1)', borderRadius: 8, padding: '8px 12px', marginBottom: 8, fontSize: 13, color: 'var(--blue)' }}>
+                ◑ Temporäre Teilzeit aktiv: {activePT.hours}h/Woche{activePT.note ? ` (${activePT.note})` : ''}
+              </div>
+            )
+            return null
+          })()}
           <input
             type="number"
             value={settings.weeklyHours}
-            onChange={e => updateSetting('weeklyHours', Number(e.target.value))}
+            onChange={e => {
+              const val = Number(e.target.value)
+              if (val === settings.weeklyHours) return
+              const choice = confirm(`Wochenstunden auf ${val}h ändern?\n\n"OK" = gilt rückwirkend für alle Einträge\n"Abbrechen" = Änderung abbrechen\n\nTipp: Für temporäre Änderungen nutze "Temporäre Teilzeit"`)
+              if (choice) updateSetting('weeklyHours', val)
+            }}
             style={inputStyle}
             min={0}
             max={168}
