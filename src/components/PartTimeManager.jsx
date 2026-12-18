@@ -60,7 +60,7 @@ export default function PartTimeManager({ settings, onClose, updateSetting }) {
     >
     <div style={{ flex: 1, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '12px 16px', paddingTop: 'calc(env(safe-area-inset-top, 0px) + 4px)' }}>
       <div style={{ marginBottom: 20 }}>
-        <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>Temporäre Teilzeit</h1>
+        <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>Teilzeit</h1>
       </div>
 
       <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 16, lineHeight: 1.5 }}>

@@ -109,7 +109,7 @@ export default function Settings() {
             const activePT = (settings.partTimePeriods || []).find(p => today >= p.startDate && today <= p.endDate)
             if (activePT) return (
               <div style={{ background: 'rgba(10, 132, 255, 0.1)', borderRadius: 8, padding: '8px 12px', marginBottom: 8, fontSize: 13, color: 'var(--blue)' }}>
-                ◑ Temporäre Teilzeit aktiv: {activePT.hours}h/Woche{activePT.note ? ` (${activePT.note})` : ''}
+                ◑ Teilzeit aktiv: {activePT.hours}h/Woche{activePT.note ? ` (${activePT.note})` : ''}
               </div>
             )
             return null
@@ -120,7 +120,7 @@ export default function Settings() {
             onChange={e => {
               const val = Number(e.target.value)
               if (val === settings.weeklyHours) return
-              const choice = confirm(`Wochenstunden auf ${val}h ändern?\n\n"OK" = gilt rückwirkend für alle Einträge\n"Abbrechen" = Änderung abbrechen\n\nTipp: Für temporäre Änderungen nutze "Temporäre Teilzeit"`)
+              const choice = confirm(`Wochenstunden auf ${val}h ändern?\n\n"OK" = gilt rückwirkend für alle Einträge\n"Abbrechen" = Änderung abbrechen\n\nTipp: Für temporäre Änderungen nutze "Teilzeit"`)
               if (choice) updateSetting('weeklyHours', val)
             }}
             style={inputStyle}
@@ -359,7 +359,7 @@ export default function Settings() {
         </button>
         <div style={{ borderBottom: '1px solid var(--divider)', marginLeft: 16, marginRight: 16 }} />
         <button onClick={() => setShowPartTime(true)} style={menuItemStyle}>
-          <span>◑ Temporäre Teilzeit</span>
+          <span>◑ Teilzeit</span>
           <span style={{ color: 'var(--text-secondary)' }}>›</span>
         </button>
         <div style={{ borderBottom: '1px solid var(--divider)', marginLeft: 16, marginRight: 16 }} />
