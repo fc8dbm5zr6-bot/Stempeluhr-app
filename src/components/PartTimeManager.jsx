@@ -1,46 +1,54 @@
 import { useState, useRef } from 'react'
-import { getISOWeek, startOfWeek, addDays, format } from 'date-fns'
 
 export default function PartTimeManager({ settings, onClose, updateSetting }) {
   const [addMode, setAddMode] = useState(false)
   const [newHours, setNewHours] = useState('20')
-  const [newStartKW, setNewStartKW] = useState('')
-  const [newEndKW, setNewEndKW] = useState('')
-  const [newYear, setNewYear] = useState(new Date().getFullYear())
+  const [newStart, setNewStart] = useState('')
+  const [newEnd, setNewEnd] = useState('')
   const [newNote, setNewNote] = useState('')
+  const [calMonth, setCalMonth] = useState(() => ({ year: new Date().getFullYear(), month: new Date().getMonth() }))
+  const [selectPhase, setSelectPhase] = useState('start')
 
   const periods = settings?.partTimePeriods || []
-
   const touchStart = useRef(null)
 
-  function kwToDateRange(year, kw) {
-    const jan4 = new Date(year, 0, 4)
-    const jan4Week = getISOWeek(jan4)
-    const ref = addDays(jan4, (kw - jan4Week) * 7)
-    const mon = startOfWeek(ref, { weekStartsOn: 1 })
-    const sun = addDays(mon, 6)
-    return { start: format(mon, 'dd.MM.'), end: format(sun, 'dd.MM.yyyy') }
+  function handleDayTap(ds) {
+    if (selectPhase === 'start' || selectPhase === 'done') {
+      setNewStart(ds); setNewEnd(ds); setSelectPhase('end')
+    } else {
+      if (ds < newStart) setNewStart(ds)
+      else if (ds === newStart) setSelectPhase('done')
+      else { setNewEnd(ds); setSelectPhase('done') }
+    }
   }
 
+  function isInRange(ds) { return newStart && newEnd && ds >= newStart && ds <= newEnd }
+
+  const calDays = (() => {
+    const first = new Date(calMonth.year, calMonth.month, 1).getDay()
+    const offset = first === 0 ? 6 : first - 1
+    const dim = new Date(calMonth.year, calMonth.month + 1, 0).getDate()
+    const cells = []
+    for (let i = 0; i < offset; i++) cells.push(null)
+    for (let d = 1; d <= dim; d++) cells.push(d)
+    return cells
+  })()
+
+  const MON = ['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez']
+
   async function addPeriod() {
-    const startKW = parseInt(newStartKW)
-    const endKW = parseInt(newEndKW)
     const hours = parseFloat(newHours)
-    if (!startKW || !endKW || isNaN(hours) || startKW > endKW) return
-    const updated = [...periods, { year: newYear, startKW, endKW, hours, note: newNote, id: Date.now() }]
+    if (!newStart || !newEnd || isNaN(hours)) return
+    const updated = [...periods, { startDate: newStart, endDate: newEnd, hours, note: newNote, id: Date.now() }]
     await updateSetting('partTimePeriods', updated)
-    setAddMode(false)
-    setNewStartKW('')
-    setNewEndKW('')
-    setNewNote('')
+    setAddMode(false); setNewStart(''); setNewEnd(''); setNewNote(''); setSelectPhase('start')
   }
 
   async function removePeriod(id) {
-    const updated = periods.filter(p => p.id !== id)
-    await updateSetting('partTimePeriods', updated)
+    await updateSetting('partTimePeriods', periods.filter(p => p.id !== id))
   }
 
-  const sortedPeriods = [...periods].sort((a, b) => a.year - b.year || a.startKW - b.startKW)
+  const sorted = [...periods].sort((a, b) => a.startDate.localeCompare(b.startDate))
 
   return (
     <div className="page"
@@ -58,74 +66,78 @@ export default function PartTimeManager({ settings, onClose, updateSetting }) {
       </div>
 
       <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 16, lineHeight: 1.5 }}>
-        Definiere Zeiträume mit reduzierter Wochenarbeitszeit (z.B. bei Elternzeit-Teilzeit). Die Sollstunden werden in diesen Wochen entsprechend angepasst.
+        Zeiträume mit reduzierter Wochenarbeitszeit (z.B. Elternzeit-Teilzeit). Das Soll wird entsprechend angepasst.
       </div>
 
-      {/* Existing periods */}
-      {sortedPeriods.length > 0 ? (
-        <div style={{ marginBottom: 20 }}>
-          {sortedPeriods.map(p => {
-            const range = kwToDateRange(p.year, p.startKW)
-            const rangeEnd = kwToDateRange(p.year, p.endKW)
-            return (
-              <div key={p.id} style={{
-                background: 'var(--card)', borderRadius: 12, padding: 14, marginBottom: 8,
-                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-              }}>
-                <div>
-                  <div style={{ fontWeight: 500 }}>
-                    {p.hours}h/Woche
-                  </div>
-                  <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
-                    KW{p.startKW}–KW{p.endKW} {p.year} ({range.start} – {rangeEnd.end})
-                  </div>
-                  {p.note && <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>{p.note}</div>}
-                </div>
-                <button onClick={() => removePeriod(p.id)} style={{
-                  background: 'none', border: 'none', color: 'var(--red)', fontSize: 18, cursor: 'pointer', padding: 8,
-                }}>✕</button>
-              </div>
-            )
-          })}
+      {sorted.length > 0 ? sorted.map(p => (
+        <div key={p.id} style={{
+          background: 'var(--card)', borderRadius: 12, padding: 14, marginBottom: 8,
+          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+        }}>
+          <div>
+            <div style={{ fontWeight: 500 }}>{p.hours}h/Woche</div>
+            <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
+              {new Date(p.startDate + 'T12:00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'short', year: 'numeric' })} – {new Date(p.endDate + 'T12:00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'short', year: 'numeric' })}
+            </div>
+            {p.note && <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>{p.note}</div>}
+          </div>
+          <button onClick={() => removePeriod(p.id)} style={{ background: 'none', border: 'none', color: 'var(--red)', fontSize: 18, cursor: 'pointer', padding: 8 }}>✕</button>
         </div>
-      ) : (
+      )) : (
         <div style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: 30 }}>
           Keine Teilzeitperioden eingetragen
         </div>
       )}
 
-      {/* Add form */}
       {addMode ? (
-        <div style={{ background: 'var(--card)', borderRadius: 12, padding: 16 }}>
+        <div style={{ background: 'var(--card)', borderRadius: 12, padding: 16, marginTop: 12 }}>
           <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 12 }}>Neue Teilzeitperiode</div>
 
           <label style={lbl}>Wochenstunden</label>
-          <input type="number" value={newHours} onChange={e => setNewHours(e.target.value)}
-            min="1" max="40" step="0.5" style={inp} />
+          <input type="number" value={newHours} onChange={e => setNewHours(e.target.value)} min="1" max="40" step="0.5" style={inp} />
 
-          <label style={{ ...lbl, marginTop: 12 }}>Jahr</label>
-          <input type="number" value={newYear} onChange={e => setNewYear(Number(e.target.value))}
-            min="2020" max="2035" style={inp} />
-
-          <div style={{ display: 'flex', gap: 12, marginTop: 12 }}>
-            <div style={{ flex: 1 }}>
-              <label style={lbl}>Von KW</label>
-              <input type="number" value={newStartKW} onChange={e => setNewStartKW(e.target.value)}
-                min="1" max="53" placeholder="z.B. 10" style={inp} />
+          <label style={{ ...lbl, marginTop: 12 }}>Zeitraum</label>
+          <div style={{ background: 'var(--bg-input)', borderRadius: 10, padding: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <button onClick={() => setCalMonth(m => m.month === 0 ? { year: m.year - 1, month: 11 } : { ...m, month: m.month - 1 })} style={{ background: 'none', border: 'none', color: 'var(--text)', fontSize: 18, cursor: 'pointer' }}>←</button>
+              <span style={{ fontSize: 15, fontWeight: 600 }}>{MON[calMonth.month]} {calMonth.year}</span>
+              <button onClick={() => setCalMonth(m => m.month === 11 ? { year: m.year + 1, month: 0 } : { ...m, month: m.month + 1 })} style={{ background: 'none', border: 'none', color: 'var(--text)', fontSize: 18, cursor: 'pointer' }}>→</button>
             </div>
-            <div style={{ flex: 1 }}>
-              <label style={lbl}>Bis KW</label>
-              <input type="number" value={newEndKW} onChange={e => setNewEndKW(e.target.value)}
-                min="1" max="53" placeholder="z.B. 20" style={inp} />
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2, textAlign: 'center' }}>
+              {['Mo','Di','Mi','Do','Fr','Sa','So'].map(d => <div key={d} style={{ fontSize: 11, color: 'var(--text-secondary)', padding: '4px 0' }}>{d}</div>)}
+              {calDays.map((day, i) => {
+                if (!day) return <div key={`e${i}`} />
+                const ds = `${calMonth.year}-${String(calMonth.month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+                const inR = isInRange(ds)
+                const isS = ds === newStart, isE = ds === newEnd, isO = isS && isE
+                return (
+                  <div key={day} style={{
+                    background: inR && !isS && !isE ? 'rgba(10, 132, 255, 0.2)' : isS && !isO ? 'linear-gradient(90deg,transparent 50%,rgba(10,132,255,0.2) 50%)' : isE && !isO ? 'linear-gradient(90deg,rgba(10,132,255,0.2) 50%,transparent 50%)' : 'transparent',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  }}>
+                    <button onClick={() => handleDayTap(ds)} style={{
+                      width: '100%', aspectRatio: '1', borderRadius: isS || isE ? '50%' : 4,
+                      border: selectPhase === 'end' && isS ? '2px dashed var(--blue)' : 'none', cursor: 'pointer',
+                      background: isS || isE ? 'var(--blue)' : 'transparent',
+                      color: isS || isE ? '#fff' : 'var(--text)', fontSize: 14, fontWeight: isS || isE ? 700 : 400,
+                    }}>{day}</button>
+                  </div>
+                )
+              })}
             </div>
+            {selectPhase === 'end' && <div style={{ fontSize: 12, color: 'var(--blue)', marginTop: 8, textAlign: 'center', fontWeight: 500 }}>Endtag antippen</div>}
+            {newStart && selectPhase === 'done' && (
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 8, textAlign: 'center' }}>
+                {new Date(newStart + 'T12:00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })} – {new Date(newEnd + 'T12:00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'short', year: 'numeric' })}
+              </div>
+            )}
           </div>
 
           <label style={{ ...lbl, marginTop: 12 }}>Notiz</label>
-          <input type="text" value={newNote} onChange={e => setNewNote(e.target.value)}
-            placeholder="z.B. Elternzeit-Teilzeit" style={inp} />
+          <input type="text" value={newNote} onChange={e => setNewNote(e.target.value)} placeholder="z.B. Elternzeit-Teilzeit" style={inp} />
 
           <div style={{ display: 'flex', gap: 12, marginTop: 16 }}>
-            <button onClick={() => setAddMode(false)} style={{
+            <button onClick={() => { setAddMode(false); setSelectPhase('start') }} style={{
               flex: 1, padding: '12px 0', borderRadius: 10, border: '1px solid var(--divider)',
               background: 'transparent', color: 'var(--text)', fontSize: 14, cursor: 'pointer',
             }}>Abbrechen</button>
@@ -138,7 +150,7 @@ export default function PartTimeManager({ settings, onClose, updateSetting }) {
       ) : (
         <button onClick={() => setAddMode(true)} style={{
           width: '100%', padding: '14px 0', borderRadius: 12, border: '1px dashed var(--divider)',
-          background: 'transparent', color: 'var(--text-secondary)', fontSize: 15, cursor: 'pointer',
+          background: 'transparent', color: 'var(--text-secondary)', fontSize: 15, cursor: 'pointer', marginTop: 12,
         }}>+ Teilzeitperiode hinzufügen</button>
       )}
     </div>
@@ -150,9 +162,7 @@ const backBtn = {
   background: '#3a3a3c', color: 'var(--text)', fontSize: 20,
   cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
 }
-
 const lbl = { display: 'block', fontSize: 13, color: 'var(--text-secondary)', marginBottom: 6 }
-
 const inp = {
   width: '100%', padding: '12px 14px', background: 'var(--bg-input)',
   border: '1px solid var(--divider)', borderRadius: 10, color: 'var(--text)',

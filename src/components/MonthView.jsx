@@ -294,7 +294,7 @@ export default function MonthView({ onSelectWeek, onAddAbsence }) {
   )
 }
 
-const EDIT_TYPES = ['Urlaub', 'Freizeitausgleich', 'Krankheit', 'Elternzeit']
+const EDIT_TYPES = ['Urlaub', 'Freizeitausgleich', 'Krankheit', 'Elternzeit', 'Sonderurlaub']
 
 function EditVacModal({ vac, onClose, workDays, allVacations }) {
   const [type, setType] = useState(vac.type)

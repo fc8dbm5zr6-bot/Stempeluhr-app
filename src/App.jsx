@@ -134,7 +134,7 @@ export default function App() {
   )
 }
 
-const TYPES = ['Urlaub', 'Freizeitausgleich', 'Krankheit', 'Elternzeit', 'Feiertag']
+const TYPES = ['Urlaub', 'Freizeitausgleich', 'Krankheit', 'Elternzeit', 'Sonderurlaub', 'Feiertag']
 
 function QuickAbsenceForm({ onSave, onCancel }) {
   const today = toDateStr(new Date())
