@@ -171,9 +171,9 @@ export default function WeekView({ onSelectDay, initialDate }) {
 
       {/* Navigation */}
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}>
-        <button onClick={() => setWeekOffset(w => w - 1)} style={navBtnStyle}>←</button>
+        <RepeatButton onTrigger={() => setWeekOffset(w => w - 1)} style={navBtnStyle}>←</RepeatButton>
         <button onClick={() => setWeekOffset(0)} style={{ ...navBtnStyle, fontSize: 12, padding: '6px 16px' }}>Heute</button>
-        <button onClick={() => setWeekOffset(w => w + 1)} style={navBtnStyle}>→</button>
+        <RepeatButton onTrigger={() => setWeekOffset(w => w + 1)} style={navBtnStyle}>→</RepeatButton>
       </div>
 
       {/* Days */}
@@ -257,6 +257,41 @@ export default function WeekView({ onSelectDay, initialDate }) {
       </div>
       </div>{/* end slide wrapper */}
     </div>
+  )
+}
+
+function RepeatButton({ onTrigger, style, children }) {
+  const timerRef = useRef(null)
+  const speedRef = useRef(400)
+
+  const startRepeat = () => {
+    onTrigger()
+    speedRef.current = 400
+    const tick = () => {
+      timerRef.current = setTimeout(() => {
+        onTrigger()
+        if (speedRef.current > 100) speedRef.current -= 50
+        tick()
+      }, speedRef.current)
+    }
+    tick()
+  }
+
+  const stopRepeat = () => {
+    clearTimeout(timerRef.current)
+    timerRef.current = null
+  }
+
+  return (
+    <button
+      onTouchStart={e => { e.preventDefault(); startRepeat() }}
+      onTouchEnd={stopRepeat}
+      onTouchCancel={stopRepeat}
+      onMouseDown={startRepeat}
+      onMouseUp={stopRepeat}
+      onMouseLeave={stopRepeat}
+      style={style}
+    >{children}</button>
   )
 }
 
