@@ -85,7 +85,11 @@ export default function EditEntryModal({ entry, date, onClose, onDelete }) {
     const prev = sorted.filter(e => new Date(e.endTime) >= new Date(entry.startTime) && new Date(e.startTime) < newStart).pop()
       || sorted.filter(e => new Date(e.endTime).getTime() === new Date(entry.startTime).getTime()).pop()
     if (prev && new Date(prev.endTime).getTime() !== newStart.getTime()) {
-      await db.timeEntries.update(prev.id, { endTime: newStart.toISOString() })
+      if (newStart <= new Date(prev.startTime)) {
+        await db.timeEntries.delete(prev.id)
+      } else {
+        await db.timeEntries.update(prev.id, { endTime: newStart.toISOString() })
+      }
     }
 
     onClose()
