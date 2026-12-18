@@ -19,6 +19,7 @@ export default function Settings() {
   const [showOvertime, setShowOvertime] = useState(false)
   const [showYearSummary, setShowYearSummary] = useState(false)
   const [showPartTime, setShowPartTime] = useState(false)
+  const [hoursChangeDialog, setHoursChangeDialog] = useState(null)
   const [editPlan, setEditPlan] = useState(false)
   const [showTheme, setShowTheme] = useState(false)
   const [themeMode, setThemeMode] = useState(() => { try { return localStorage.getItem('themeMode') || 'system' } catch { return 'system' } })
@@ -119,9 +120,8 @@ export default function Settings() {
             value={settings.weeklyHours}
             onChange={e => {
               const val = Number(e.target.value)
-              if (val === settings.weeklyHours) return
-              const choice = confirm(`Wochenstunden auf ${val}h ändern?\n\n"OK" = gilt rückwirkend für alle Einträge\n"Abbrechen" = Änderung abbrechen\n\nTipp: Für temporäre Änderungen nutze "Teilzeit"`)
-              if (choice) updateSetting('weeklyHours', val)
+              if (val === settings.weeklyHours || !val) return
+              setHoursChangeDialog(val)
             }}
             style={inputStyle}
             min={0}
@@ -435,6 +435,47 @@ export default function Settings() {
         <div style={{ fontWeight: 600 }}>Stempeluhr</div>
         <div>Version 1.4.1</div>
       </div>
+
+      {hoursChangeDialog && (
+        <div style={{
+          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', zIndex: 300,
+          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24,
+        }}>
+          <div style={{ background: 'var(--card)', borderRadius: 16, padding: 24, width: '100%', maxWidth: 340, textAlign: 'center' }}>
+            <div style={{ fontSize: 17, fontWeight: 600, marginBottom: 8 }}>
+              Wochenstunden auf {hoursChangeDialog}h ändern?
+            </div>
+            <div style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: 24, lineHeight: 1.5 }}>
+              Soll die Änderung rückwirkend gelten oder erst ab heute?
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <button onClick={() => {
+                updateSetting('weeklyHours', hoursChangeDialog)
+                setHoursChangeDialog(null)
+              }} style={{
+                padding: '14px 0', borderRadius: 10, border: 'none',
+                background: 'var(--orange)', color: '#fff', fontSize: 15, fontWeight: 600, cursor: 'pointer',
+              }}>Rückwirkend</button>
+              <button onClick={async () => {
+                const periods = settings.partTimePeriods || []
+                const today = toDateStr(new Date())
+                const oldHours = settings.weeklyHours
+                periods.push({ startDate: '2020-01-01', endDate: today, hours: oldHours, note: `Vorherige Arbeitszeit`, id: Date.now() })
+                await updateSetting('partTimePeriods', periods)
+                await updateSetting('weeklyHours', hoursChangeDialog)
+                setHoursChangeDialog(null)
+              }} style={{
+                padding: '14px 0', borderRadius: 10, border: 'none',
+                background: 'var(--green)', color: '#000', fontSize: 15, fontWeight: 600, cursor: 'pointer',
+              }}>Ab heute</button>
+              <button onClick={() => setHoursChangeDialog(null)} style={{
+                padding: '14px 0', borderRadius: 10, border: '1px solid var(--divider)',
+                background: 'transparent', color: 'var(--text-secondary)', fontSize: 14, cursor: 'pointer',
+              }}>Abbrechen</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
