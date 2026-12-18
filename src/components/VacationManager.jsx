@@ -3,7 +3,7 @@ import { db } from '../db'
 import { useVacations, useSettings } from '../hooks/useTimeEntries'
 import { countAbsenceWorkDays } from '../utils/calculations'
 
-const TYPES = ['Urlaub', 'Freizeitausgleich', 'Krankheit', 'Feiertag']
+const TYPES = ['Urlaub', 'Freizeitausgleich', 'Krankheit', 'Elternzeit', 'Feiertag']
 
 export default function VacationManager({ onClose }) {
   const vSwipe = useRef(null)

@@ -146,7 +146,7 @@ export default function DayDetail({ date, onClose }) {
         {!isVac && (
           <button onClick={async () => {
             const type = prompt('Abwesenheit eintragen:\n1 = Urlaub\n2 = Freizeitausgleich\n3 = Krankheit\n4 = Feiertag')
-            const types = { '1': 'Urlaub', '2': 'Freizeitausgleich', '3': 'Krankheit', '4': 'Feiertag' }
+            const types = { '1': 'Urlaub', '2': 'Freizeitausgleich', '3': 'Krankheit', '4': 'Elternzeit', '5': 'Feiertag' }
             if (types[type]) {
               await db.vacations.add({ startDate: date, endDate: date, type: types[type], note: '' })
             }
