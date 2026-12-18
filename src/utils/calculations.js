@@ -67,6 +67,17 @@ export function calculateDailyTarget(weeklyHours, workDays) {
   return (weeklyHours / workDays.length) * 60
 }
 
+export function getDailyTargetForDate(date, weeklyHours, workDays, partTimePeriods) {
+  if (!workDays || workDays.length === 0) return 0
+  if (!partTimePeriods || partTimePeriods.length === 0) return (weeklyHours / workDays.length) * 60
+  const d = typeof date === 'string' ? parseISO(date) : date
+  const kw = getISOWeek(d)
+  const yr = d.getFullYear()
+  const period = partTimePeriods.find(p => p.year === yr && kw >= p.startKW && kw <= p.endKW)
+  const hours = period ? period.hours : weeklyHours
+  return (hours / workDays.length) * 60
+}
+
 export function getWorkingDaysInMonth(year, month, workDays) {
   const days = getDaysInMonth(new Date(year, month))
   let count = 0

@@ -53,11 +53,12 @@ export default function YearSummary({ onClose }) {
   const urlaubTage = countDays('Urlaub')
   const krankTage = countDays('Krankheit')
   const fzaTage = countDays('Freizeitausgleich')
+  const elternzeitTage = countDays('Elternzeit')
   const feiertage = countDays('Feiertag')
   const feiertageListe = getFeiertage(year, bundesland)
 
   const urlaubRest = vacationBudget - urlaubTage
-  const abwesenheitGesamt = urlaubTage + krankTage + fzaTage + feiertage
+  const abwesenheitGesamt = urlaubTage + krankTage + fzaTage + elternzeitTage + feiertage
   const effektiveArbeitstage = totalWorkDays - feiertage
 
   const [showMissing, setShowMissing] = useState(false)
@@ -174,6 +175,7 @@ export default function YearSummary({ onClose }) {
           <Row label="Urlaub" value={`${fmt(urlaubTage)} Tage`} color="var(--blue)" />
           <Row label="Krankheit" value={`${fmt(krankTage)} Tage`} color="var(--yellow)" />
           <Row label="Freizeitausgleich" value={`${fmt(fzaTage)} Tage`} color="var(--orange)" />
+          <Row label="Elternzeit" value={`${fmt(elternzeitTage)} Tage`} color="var(--purple)" />
           <Row label="Feiertage" value={`${fmt(feiertage)} Tage`} color="var(--text-secondary)" />
           <Row label="Gesamt abwesend" value={`${fmt(abwesenheitGesamt)} Tage`} bold />
         </div>

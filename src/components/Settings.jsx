@@ -6,6 +6,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import VacationManager from './VacationManager'
 import OvertimeAccount from './OvertimeAccount'
 import YearSummary from './YearSummary'
+import PartTimeManager from './PartTimeManager'
 import { getFeiertage, getBundeslaender } from '../utils/feiertage'
 import { toDateStr } from '../utils/calculations'
 
@@ -17,6 +18,7 @@ export default function Settings() {
   const [showVacations, setShowVacations] = useState(false)
   const [showOvertime, setShowOvertime] = useState(false)
   const [showYearSummary, setShowYearSummary] = useState(false)
+  const [showPartTime, setShowPartTime] = useState(false)
   const [editPlan, setEditPlan] = useState(false)
   const [showTheme, setShowTheme] = useState(false)
   const [themeMode, setThemeMode] = useState(() => { try { return localStorage.getItem('themeMode') || 'system' } catch { return 'system' } })
@@ -74,6 +76,7 @@ export default function Settings() {
   if (showVacations) return <VacationManager onClose={() => setShowVacations(false)} />
   if (showOvertime) return <OvertimeAccount onClose={() => setShowOvertime(false)} />
   if (showYearSummary) return <YearSummary onClose={() => setShowYearSummary(false)} />
+  if (showPartTime) return <PartTimeManager settings={settings} onClose={() => setShowPartTime(false)} updateSetting={updateSetting} />
 
   return (
     <div className="page">
@@ -337,6 +340,11 @@ export default function Settings() {
         <div style={{ borderBottom: '1px solid var(--divider)', marginLeft: 16, marginRight: 16 }} />
         <button onClick={() => setShowVacations(true)} style={menuItemStyle}>
           <span>📅 Abwesenheiten</span>
+          <span style={{ color: 'var(--text-secondary)' }}>›</span>
+        </button>
+        <div style={{ borderBottom: '1px solid var(--divider)', marginLeft: 16, marginRight: 16 }} />
+        <button onClick={() => setShowPartTime(true)} style={menuItemStyle}>
+          <span>⏱ Temporäre Teilzeit</span>
           <span style={{ color: 'var(--text-secondary)' }}>›</span>
         </button>
         <div style={{ borderBottom: '1px solid var(--divider)', marginLeft: 16, marginRight: 16 }} />
