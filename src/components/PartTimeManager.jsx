@@ -51,18 +51,16 @@ export default function PartTimeManager({ settings, onClose, updateSetting }) {
   const sorted = [...periods].sort((a, b) => a.startDate.localeCompare(b.startDate))
 
   return (
-    <div className="page"
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}
       onTouchStart={e => { touchStart.current = e.touches[0].clientX }}
       onTouchEnd={e => {
         if (touchStart.current !== null && e.changedTouches[0].clientX - touchStart.current > 100) onClose()
         touchStart.current = null
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
+    <div style={{ flex: 1, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '12px 16px', paddingTop: 'calc(env(safe-area-inset-top, 0px) + 4px)' }}>
+      <div style={{ marginBottom: 20 }}>
         <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>Temporäre Teilzeit</h1>
-        <button onClick={onClose} style={backBtn}>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
-        </button>
       </div>
 
       <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 16, lineHeight: 1.5 }}>
@@ -153,13 +151,25 @@ export default function PartTimeManager({ settings, onClose, updateSetting }) {
           background: 'transparent', color: 'var(--text-secondary)', fontSize: 15, cursor: 'pointer', marginTop: 12,
         }}>+ Teilzeitperiode hinzufügen</button>
       )}
+
+      <div style={{ height: 70 }} />
+    </div>{/* end scroll area */}
+
+      <div style={{
+        display: 'flex', justifyContent: 'center', gap: 16,
+        padding: '10px 0', flexShrink: 0,
+      }}>
+        <button onClick={onClose} style={circleBtn}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
+        </button>
+      </div>
     </div>
   )
 }
 
-const backBtn = {
-  width: 44, height: 44, borderRadius: 22, border: 'none',
-  background: '#3a3a3c', color: 'var(--text)', fontSize: 20,
+const circleBtn = {
+  width: 50, height: 50, borderRadius: 25, border: 'none',
+  background: '#3a3a3c', color: 'var(--text)', fontSize: 22,
   cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
 }
 const lbl = { display: 'block', fontSize: 13, color: 'var(--text-secondary)', marginBottom: 6 }
