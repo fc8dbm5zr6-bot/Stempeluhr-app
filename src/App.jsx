@@ -39,6 +39,7 @@ export default function App() {
     setSelectedDate(null)
     setShowVacations(false)
     setShowOvertime(false)
+    setInitialWeekDate(null)
     setActiveTab(tab)
   }
 
