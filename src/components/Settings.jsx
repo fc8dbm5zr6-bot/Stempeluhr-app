@@ -433,7 +433,7 @@ export default function Settings() {
       {/* Über */}
       <div style={{ textAlign: 'center', padding: '24px 0 16px', color: 'var(--text-secondary)', fontSize: 13 }}>
         <div style={{ fontWeight: 600 }}>Stempeluhr</div>
-        <div>Version 1.4.0</div>
+        <div>Version 1.4.1</div>
       </div>
     </div>
   )
