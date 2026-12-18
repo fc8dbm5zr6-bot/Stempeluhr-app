@@ -151,7 +151,7 @@ export function importAll(file) {
             continue
           }
 
-          if (['Urlaub', 'Freizeitausgleich', 'Krankheit', 'Elternzeit', 'Feiertag', 'Krank'].includes(typ)) {
+          if (['Urlaub', 'Freizeitausgleich', 'Krankheit', 'Elternzeit', 'Sonderurlaub', 'Feiertag', 'Krank'].includes(typ)) {
             const startDate = row.Datum
             const endDate = row.Ende || row.Datum
             if (!startDate) continue

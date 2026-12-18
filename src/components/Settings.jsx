@@ -344,7 +344,7 @@ export default function Settings() {
         </button>
         <div style={{ borderBottom: '1px solid var(--divider)', marginLeft: 16, marginRight: 16 }} />
         <button onClick={() => setShowPartTime(true)} style={menuItemStyle}>
-          <span>⏱ Temporäre Teilzeit</span>
+          <span>◑ Temporäre Teilzeit</span>
           <span style={{ color: 'var(--text-secondary)' }}>›</span>
         </button>
         <div style={{ borderBottom: '1px solid var(--divider)', marginLeft: 16, marginRight: 16 }} />

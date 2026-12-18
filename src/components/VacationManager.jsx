@@ -3,7 +3,7 @@ import { db } from '../db'
 import { useVacations, useSettings } from '../hooks/useTimeEntries'
 import { countAbsenceWorkDays } from '../utils/calculations'
 
-const TYPES = ['Urlaub', 'Freizeitausgleich', 'Krankheit', 'Elternzeit', 'Feiertag']
+const TYPES = ['Urlaub', 'Freizeitausgleich', 'Krankheit', 'Elternzeit', 'Sonderurlaub', 'Feiertag']
 
 export default function VacationManager({ onClose }) {
   const vSwipe = useRef(null)
@@ -327,7 +327,7 @@ function VacationForm({ vacation, onSave, onDelete, onCancel, workDays: wd, half
               background: type === t ? (t === 'Freizeitausgleich' ? 'var(--orange)' : 'var(--purple)') : 'var(--bg-input)',
               color: type === t ? '#fff' : 'var(--text-secondary)',
               fontSize: 13, fontWeight: 600, cursor: 'pointer',
-            }}>{t === 'Freizeitausgleich' ? '⏱ Überstunden abfeiern' : t}</button>
+            }}>{t === 'Freizeitausgleich' ? '⏱ Überstunden abfeiern' : t === 'Sonderurlaub' ? '🎁 Sonderurlaub' : t}</button>
           ))}
         </div>
 
