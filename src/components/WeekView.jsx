@@ -5,16 +5,38 @@ import {
   calculateWorkedMinutes, calculateRawWorkedMinutes, calculatePauseMinutes, getWeekDates, formatDateDE, getWeekdayNameDE, isVacationDay, getVacationType, toDateStr, MIN_REST_HOURS,
 } from '../utils/calculations'
 
+let ringIdCounter = 0
+
 function PercentRing({ percent, size = 44, strokeWidth = 4, color }) {
   const radius = (size - strokeWidth) / 2
   const circumference = 2 * Math.PI * radius
   const clamped = Math.min(Math.max(percent, 0), 200)
   const offset = circumference - (Math.min(clamped, 100) / 100) * circumference
-  const c = color || (percent >= 100 ? 'var(--green)' : percent >= 75 ? 'var(--olive)' : percent > 0 ? 'var(--blue)' : '#3a3a3c')
+  const id = useMemo(() => `ring-${++ringIdCounter}`, [])
+
+  if (color) {
+    return (
+      <svg width={size} height={size} style={{ transform: 'rotate(-90deg)' }}>
+        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="#3a3a3c" strokeWidth={strokeWidth} />
+        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke={color} strokeWidth={strokeWidth}
+          strokeDasharray={circumference} strokeDashoffset={offset} strokeLinecap="round" />
+      </svg>
+    )
+  }
+
+  const p = Math.min(clamped, 100)
+  const startColor = p < 50 ? [255, 69, 58] : p < 75 ? [255, 159, 10] : p < 100 ? [200, 180, 20] : [50, 215, 75]
+  const endColor = p < 50 ? [255, 159, 10] : p < 75 ? [200, 180, 20] : [50, 215, 75]
+  const t = p < 50 ? p / 50 : p < 75 ? (p - 50) / 25 : p < 100 ? (p - 75) / 25 : 1
+  const r = Math.round(startColor[0] + (endColor[0] - startColor[0]) * t)
+  const g = Math.round(startColor[1] + (endColor[1] - startColor[1]) * t)
+  const b = Math.round(startColor[2] + (endColor[2] - startColor[2]) * t)
+  const strokeColor = `rgb(${r},${g},${b})`
+
   return (
     <svg width={size} height={size} style={{ transform: 'rotate(-90deg)' }}>
       <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="#3a3a3c" strokeWidth={strokeWidth} />
-      <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke={c} strokeWidth={strokeWidth}
+      <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke={strokeColor} strokeWidth={strokeWidth}
         strokeDasharray={circumference} strokeDashoffset={offset} strokeLinecap="round" />
     </svg>
   )
@@ -63,6 +85,22 @@ export default function WeekView({ onSelectDay, initialDate }) {
     const liveExtra = openEntry ? (now - new Date(openEntry.startTime).getTime()) / 60000 : 0
     const workedWithMultiplier = calculateWorkedMinutes(dayEntries) + liveExtra
     const rawWorked = calculateRawWorkedMinutes(dayEntries) + liveExtra
+
+    const multiplierBreakdown = {}
+    dayEntries.filter(e => e.type === 'work' && e.startTime && e.endTime).forEach(e => {
+      const m = e.multiplier || 1
+      const raw = (new Date(e.endTime) - new Date(e.startTime)) / 60000
+      if (!multiplierBreakdown[m]) multiplierBreakdown[m] = { raw: 0, effective: 0 }
+      multiplierBreakdown[m].raw += raw
+      multiplierBreakdown[m].effective += raw * m
+    })
+    if (openEntry) {
+      const m = openEntry.multiplier || 1
+      if (!multiplierBreakdown[m]) multiplierBreakdown[m] = { raw: 0, effective: 0 }
+      multiplierBreakdown[m].raw += liveExtra
+      multiplierBreakdown[m].effective += liveExtra * m
+    }
+    const hasMultipleMults = Object.keys(multiplierBreakdown).length > 1 || Object.keys(multiplierBreakdown).some(k => Number(k) !== 1)
     const dayOfWeek = date.getDay() === 0 ? 7 : date.getDay()
     const isWork = workDays.includes(dayOfWeek)
     const isVac = isVacationDay(date, vacations || [])
@@ -77,7 +115,7 @@ export default function WeekView({ onSelectDay, initialDate }) {
     const pauseMin = calculatePauseMinutes(dayEntries)
     const lastEnd = dayEntries.filter(e => e.endTime).map(e => new Date(e.endTime).getTime()).sort().reverse()[0] || null
     const firstStart = dayEntries.filter(e => e.startTime).map(e => new Date(e.startTime).getTime()).sort()[0] || null
-    return { date, dateStr, worked: workedWithMultiplier, rawWorked, target, diff, percent, isWork, isVac, vacType, isHalf, dayOfWeek, isMissing, pauseMin, lastEnd, firstStart }
+    return { date, dateStr, worked: workedWithMultiplier, rawWorked, target, diff, percent, isWork, isVac, vacType, isHalf, dayOfWeek, isMissing, pauseMin, lastEnd, firstStart, multiplierBreakdown, hasMultipleMults }
   })
 
   const totalWorked = days.reduce((s, d) => s + (d.isVac ? 0 : d.worked), 0)
@@ -170,9 +208,19 @@ export default function WeekView({ onSelectDay, initialDate }) {
                   ? (day.rawWorked > 0 ? `${day.isHalf ? '½ ' : ''}${day.vacType} +${formatDuration(Math.max(0, day.worked - (day.isHalf ? dailyTarget / 2 : dailyTarget)))}` : `${day.isHalf ? '½ ' : ''}${day.vacType}`)
                   : (day.worked > 0 ? formatDuration(day.rawWorked) : '0Sek.')}
               </div>
-              {!day.isVac && day.worked !== day.rawWorked && day.rawWorked > 0 && (
+              {!day.isVac && day.hasMultipleMults && day.rawWorked > 0 && (
+                <div style={{ fontSize: 11 }}>
+                  {Object.entries(day.multiplierBreakdown).sort((a, b) => Number(a[0]) - Number(b[0])).map(([m, v]) => (
+                    <div key={m} style={{ color: Number(m) > 1 ? 'var(--orange)' : 'var(--text-secondary)' }}>
+                      {Number(m) === 1 ? '' : `×${String(m).replace('.', ',')} `}{formatDuration(v.raw)}{Number(m) > 1 ? ` → ${formatDuration(v.effective)}` : ''}
+                    </div>
+                  ))}
+                  <div style={{ color: 'var(--green)', fontWeight: 500 }}>= {formatDuration(day.worked)}</div>
+                </div>
+              )}
+              {!day.isVac && !day.hasMultipleMults && day.worked !== day.rawWorked && day.rawWorked > 0 && (
                 <div style={{ fontSize: 11, color: 'var(--orange)' }}>
-                  ×{day.worked > day.rawWorked ? (day.worked / day.rawWorked).toFixed(1).replace('.', ',') : '1,5'} → {formatDuration(day.worked)}
+                  ×{Object.keys(day.multiplierBreakdown)[0]?.replace('.', ',')} → {formatDuration(day.worked)}
                 </div>
               )}
               {day.isWork && day.worked > 0 && (
