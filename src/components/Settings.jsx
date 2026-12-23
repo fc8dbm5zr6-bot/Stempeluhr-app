@@ -9,6 +9,7 @@ import YearSummary from './YearSummary'
 import PartTimeManager from './PartTimeManager'
 import { getFeiertage, getBundeslaender } from '../utils/feiertage'
 import { toDateStr } from '../utils/calculations'
+import { isWebApp, reloadWithUpdate } from '../utils/appUpdate'
 
 const DAY_LABELS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
 const DAY_VALUES = [1, 2, 3, 4, 5, 6, 7]
@@ -21,6 +22,7 @@ export default function Settings() {
   const [showPartTime, setShowPartTime] = useState(false)
   const [hoursChangeDialog, setHoursChangeDialog] = useState(null)
   const [editPlan, setEditPlan] = useState(false)
+  const [updating, setUpdating] = useState(false)
   const [showTheme, setShowTheme] = useState(false)
   const [themeMode, setThemeMode] = useState(() => { try { return localStorage.getItem('themeMode') || 'system' } catch { return 'system' } })
 
@@ -432,8 +434,22 @@ export default function Settings() {
 
       {/* Über */}
       <div style={{ textAlign: 'center', padding: '24px 0 16px', color: 'var(--text-secondary)', fontSize: 13 }}>
-        <div style={{ fontWeight: 600 }}>Stempeluhr</div>
-        <div>Version 1.4.1</div>
+        {isWebApp ? (
+          <button
+            onClick={() => { setUpdating(true); reloadWithUpdate() }}
+            disabled={updating}
+            style={{ background: 'none', border: 'none', color: 'inherit', font: 'inherit', cursor: 'pointer', padding: '8px 20px' }}
+          >
+            <div style={{ fontWeight: 600 }}>Stempeluhr</div>
+            <div>Version 1.4.1</div>
+            <div style={{ color: 'var(--blue)', marginTop: 4 }}>{updating ? 'Wird geladen …' : '↻ Neueste Version laden'}</div>
+          </button>
+        ) : (
+          <>
+            <div style={{ fontWeight: 600 }}>Stempeluhr</div>
+            <div>Version 1.4.1</div>
+          </>
+        )}
       </div>
 
       {hoursChangeDialog && (
