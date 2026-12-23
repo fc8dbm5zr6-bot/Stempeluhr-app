@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useSettings, useOvertimeAdjustments } from '../hooks/useTimeEntries'
 import { db, initDefaults } from '../db'
-import { exportAll, importAll, saveImport } from '../utils/csv'
+import { exportAll, importAll, saveImport, downloadSample } from '../utils/csv'
 import { useLiveQuery } from 'dexie-react-hooks'
 import VacationManager from './VacationManager'
 import OvertimeAccount from './OvertimeAccount'
@@ -11,7 +11,7 @@ import { getFeiertage, getBundeslaender } from '../utils/feiertage'
 import { toDateStr } from '../utils/calculations'
 import { isWebApp, reloadWithUpdate } from '../utils/appUpdate'
 
-const APP_VERSION = '1.4.2'
+const APP_VERSION = '1.4.3'
 
 const DAY_LABELS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
 const DAY_VALUES = [1, 2, 3, 4, 5, 6, 7]
@@ -313,6 +313,11 @@ export default function Settings() {
         <div style={{ borderBottom: '1px solid var(--divider)', marginLeft: 16, marginRight: 16 }} />
         <button onClick={handleImport} style={menuItemStyle}>
           <span>📥 Daten aus CSV importieren</span>
+          <span style={{ color: 'var(--text-secondary)' }}>›</span>
+        </button>
+        <div style={{ borderBottom: '1px solid var(--divider)', marginLeft: 16, marginRight: 16 }} />
+        <button onClick={downloadSample} style={menuItemStyle}>
+          <span>📋 Musterdatei für den Import</span>
           <span style={{ color: 'var(--text-secondary)' }}>›</span>
         </button>
       </div>

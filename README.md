@@ -47,6 +47,19 @@ open ios/App/App.xcodeproj
 # In Xcode: iPhone auswählen → ▶ drücken
 ```
 
+## Daten per CSV importieren
+
+Vorlage: [muster-import.csv](src/assets/muster-import.csv), auch in der App unter *Setup → Daten → Musterdatei für den Import*. Beispielzeilen vor dem Import durch eigene Daten ersetzen. Trennzeichen ist das Semikolon, die Kopfzeile muss erhalten bleiben.
+
+| Typ | Datum | Start | Ende | Zuschlag |
+|---|---|---|---|---|
+| `Arbeit`, `Pause` | Tag | Uhrzeit | Uhrzeit | Faktor, z.B. `1.25` (optional) |
+| `Urlaub`, `Krankheit`, `Freizeitausgleich`, `Elternzeit`, `Sonderurlaub`, `Feiertag` | erster Tag | leer oder `halb` | letzter Tag | – |
+| `Korrektur` | Tag | – | – | Stunden, z.B. `-2.5` |
+| `Teilzeit` | erster Tag | – | letzter Tag | Wochenstunden |
+
+Datum als `2026-01-05` oder `05.01.2026`. Bereits vorhandene Einträge werden beim Import übersprungen.
+
 ## Tech-Stack
 
 - React 19 + Vite

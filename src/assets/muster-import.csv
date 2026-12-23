@@ -1,0 +1,12 @@
+Typ;Datum;Start;Ende;Zuschlag;Kommentar
+Arbeit;2026-01-05;08:00;12:00;;Beispiel: Vormittag
+Pause;2026-01-05;12:00;12:30;;
+Arbeit;2026-01-05;12:30;16:30;;Beispiel: Nachmittag
+Arbeit;2026-01-10;09:00;12:00;1.5;Beispiel: Samstag mit 50 % Zuschlag
+Arbeit;2026-01-12;22:00;06:00;1.25;Beispiel: Nachtschicht bis zum Folgetag
+Urlaub;2026-02-16;;2026-02-20;;Beispiel: eine Woche Urlaub
+Urlaub;2026-03-06;halb;2026-03-06;;Beispiel: halber Urlaubstag
+Krankheit;2026-03-10;;2026-03-11;;
+Freizeitausgleich;2026-03-20;;2026-03-20;;Beispiel: Überstunden abfeiern
+Korrektur;2026-01-01;;;5;Beispiel: 5 Stunden Übertrag aus dem Vorjahr
+Teilzeit;2026-06-01;;2026-08-31;20;Beispiel: 20 Stunden pro Woche

@@ -1,5 +1,6 @@
 import Papa from 'papaparse'
-import { formatTime, toDateStr } from './calculations'
+import { formatTime, toDateStr, parseCsvDate, parseCsvTime, parseCsvNumber } from './calculations'
+import sampleCsv from '../assets/muster-import.csv?raw'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
 
@@ -48,6 +49,10 @@ async function downloadCSV(csvString, filename) {
   document.body.appendChild(a)
   a.click()
   setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url) }, 100)
+}
+
+export function downloadSample() {
+  return downloadCSV(sampleCsv, 'stempeluhr_muster-import.csv')
 }
 
 // "|" und "=" sind Trennzeichen in der Einstellungszeile
@@ -108,6 +113,7 @@ export function importAll(file) {
       delimiter: ';',
       skipEmptyLines: true,
       complete(results) {
+        try {
         const entries = []
         const vacations = []
         const adjustments = []
@@ -116,6 +122,8 @@ export function importAll(file) {
 
         for (const row of results.data) {
           const typ = (row.Typ || '').trim()
+          const date = parseCsvDate(row.Datum)
+          const endDate = parseCsvDate(row.Ende)
 
           if (typ === 'Einstellung') {
             settings = {}
@@ -140,18 +148,17 @@ export function importAll(file) {
           }
 
           if (typ === 'Korrektur' || typ === 'Teilzeit') {
-            const hours = parseFloat(row.Zuschlag)
-            if (!row.Datum || isNaN(hours)) continue
-            if (typ === 'Korrektur') adjustments.push({ date: row.Datum, hours, note: row.Kommentar || '' })
-            else if (row.Ende) partTimePeriods.push({ startDate: row.Datum, endDate: row.Ende, hours, note: row.Kommentar || '' })
+            const hours = parseCsvNumber(row.Zuschlag)
+            if (!date || isNaN(hours)) continue
+            if (typ === 'Korrektur') adjustments.push({ date, hours, note: row.Kommentar || '' })
+            else if (endDate) partTimePeriods.push({ startDate: date, endDate, hours, note: row.Kommentar || '' })
             continue
           }
 
           if (typ === 'Arbeit' || typ === 'Pause') {
-            const date = row.Datum
-            const startStr = row.Start
-            const endStr = row.Ende
-            if (!date) continue
+            const startStr = parseCsvTime(row.Start)
+            const endStr = parseCsvTime(row.Ende)
+            if (!date || !startStr) continue
 
             function localISO(dateStr, timeStr) {
               if (!timeStr) return null
@@ -175,19 +182,17 @@ export function importAll(file) {
               startTime: startISO,
               endTime: endISO,
               type: typ === 'Pause' ? 'pause' : 'work',
-              multiplier: parseFloat(row.Zuschlag) > 0 ? parseFloat(row.Zuschlag) : 1,
+              multiplier: parseCsvNumber(row.Zuschlag) > 0 ? parseCsvNumber(row.Zuschlag) : 1,
               comment: row.Kommentar || '',
             })
             continue
           }
 
           if (['Urlaub', 'Freizeitausgleich', 'Krankheit', 'Elternzeit', 'Sonderurlaub', 'Feiertag', 'Krank'].includes(typ)) {
-            const startDate = row.Datum
-            const endDate = row.Ende || row.Datum
-            if (!startDate) continue
+            if (!date) continue
             vacations.push({
-              startDate,
-              endDate,
+              startDate: date,
+              endDate: endDate && endDate >= date ? endDate : date,
               type: typ === 'Krank' ? 'Krankheit' : typ,
               halfDay: (row.Start || '').trim() === 'halb',
               note: row.Kommentar || '',
@@ -196,6 +201,7 @@ export function importAll(file) {
         }
 
         resolve({ entries, vacations, settings, adjustments, partTimePeriods })
+        } catch (e) { reject(e) }
       },
       error: reject,
     })

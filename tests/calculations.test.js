@@ -110,6 +110,15 @@ test('Urlaub über den Jahreswechsel wird auf beide Jahre verteilt', () => {
   assert.equal(c.countAbsenceWorkDaysInYear(v, 2028, settings.workDays, all), 0)
 })
 
+test('CSV-Werte in ISO- und Excel-Schreibweise', () => {
+  for (const s of ['2026-01-05', '05.01.2026', '5.1.26', ' 2026-01-05 ']) assert.equal(c.parseCsvDate(s), '2026-01-05')
+  for (const s of ['', undefined, '31.02.2026', 'halb', '08:00']) assert.equal(c.parseCsvDate(s), null)
+  for (const s of ['08:00', '8:00', '08:00:00']) assert.equal(c.parseCsvTime(s), '08:00')
+  for (const s of ['', '25:00', 'halb']) assert.equal(c.parseCsvTime(s), null)
+  assert.equal(c.parseCsvNumber('1,25'), 1.25)
+  assert.equal(c.parseCsvNumber('-2.5'), -2.5)
+})
+
 test('Formatierung', () => {
   assert.equal(c.formatDuration(479.99999), '8Std. 0Min.')
   assert.equal(c.formatDuration(0.9999), '1Min. 0Sek.')

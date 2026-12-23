@@ -95,6 +95,28 @@ export function getWorkingDaysInMonth(year, month, workDays) {
   return count
 }
 
+// CSV-Werte: Excel macht aus 2026-01-05 gern 05.01.2026, aus 08:00 auch 8:00:00 und aus 1.25 1,25
+export function parseCsvDate(text) {
+  const s = (text || '').trim()
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)
+  if (!m) {
+    const de = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})$/)
+    if (de) m = [s, de[3].length === 2 ? `20${de[3]}` : de[3], de[2], de[1]]
+  }
+  if (!m) return null
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+  return d.getMonth() === Number(m[2]) - 1 && d.getDate() === Number(m[3]) ? toDateStr(d) : null
+}
+
+export function parseCsvTime(text) {
+  const m = (text || '').trim().match(/^(\d{1,2}):(\d{2})(:\d{2})?$/)
+  return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? `${m[1].padStart(2, '0')}:${m[2]}` : null
+}
+
+export function parseCsvNumber(text) {
+  return parseFloat(String(text ?? '').trim().replace(',', '.'))
+}
+
 export function getDayEntries(entries, dateStr) {
   return (entries || []).filter(e => e.date === dateStr)
 }
