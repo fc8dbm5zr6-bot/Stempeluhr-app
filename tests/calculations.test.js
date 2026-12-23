@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as c from '../src/utils/calculations.js'
-import { getFeiertage } from '../src/utils/feiertage.js'
+import { getFeiertage, getMissingHolidays, getStaleHolidays } from '../src/utils/feiertage.js'
 
 const settings = { weeklyHours: 40, workDays: [1, 2, 3, 4, 5] }
 const work = (date, from, to, extra = {}) => ({
@@ -143,4 +143,16 @@ test('Formatierung', () => {
   assert.equal(c.formatDuration(0.9999), '1Min. 0Sek.')
   assert.equal(c.formatSigned(-90), '-1Std. 30Min.')
   assert.equal(c.formatSigned(90), '+1Std. 30Min.')
+})
+
+test('Bundesland-Wechsel: nur automatische Feiertage ab Stichtag', () => {
+  const nw = getMissingHolidays([], [2026], 'NW')
+  const own = { type: 'Feiertag', startDate: '2026-02-16', endDate: '2026-02-16', note: 'Rosenmontag' }
+  const all = [...nw, own]
+  assert.deepEqual(getStaleHolidays(all, 'BE').map(v => v.note), ['Fronleichnam', 'Allerheiligen'])
+  assert.deepEqual(getStaleHolidays(all, 'BE', '2026-07-01').map(v => v.note), ['Allerheiligen'])
+  assert.deepEqual(getMissingHolidays(all, [2026], 'BE').map(v => v.note), ['Internationaler Frauentag'])
+  assert.deepEqual(getMissingHolidays(all, [2026], 'BE', '2026-07-01'), [])
+  assert.deepEqual(getStaleHolidays(all, 'NW'), [])
+  assert.deepEqual(getMissingHolidays(all, [2026], 'NW'), [])
 })

@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { useSettings, useOvertimeAdjustments } from '../hooks/useTimeEntries'
-import { db, initDefaults } from '../db'
+import { db, initDefaults, changeBundesland } from '../db'
 import { exportAll, importAll, saveImport, downloadSample } from '../utils/csv'
 import { useLiveQuery } from 'dexie-react-hooks'
 import VacationManager from './VacationManager'
 import OvertimeAccount from './OvertimeAccount'
 import YearSummary from './YearSummary'
 import PartTimeManager from './PartTimeManager'
-import { getFeiertage, getBundeslaender } from '../utils/feiertage'
+import { getMissingHolidays, getBundeslaender } from '../utils/feiertage'
 import { toDateStr } from '../utils/calculations'
 import { isWebApp, reloadWithUpdate } from '../utils/appUpdate'
 
@@ -23,6 +23,7 @@ export default function Settings() {
   const [showYearSummary, setShowYearSummary] = useState(false)
   const [showPartTime, setShowPartTime] = useState(false)
   const [hoursChangeDialog, setHoursChangeDialog] = useState(null)
+  const [blChangeDialog, setBlChangeDialog] = useState(null)
   const [editPlan, setEditPlan] = useState(false)
   const [updating, setUpdating] = useState(false)
   const [showTheme, setShowTheme] = useState(false)
@@ -38,6 +39,17 @@ export default function Settings() {
 
   async function updateSetting(key, value) {
     await db.settings.update(settings.id, { [key]: value })
+  }
+
+  async function applyBundesland(from) {
+    const bl = blChangeDialog
+    setBlChangeDialog(null)
+    try {
+      await changeBundesland(settings.id, bl, from)
+    } catch (err) {
+      console.error('Bundesland-Wechsel fehlgeschlagen:', err)
+      alert('Bundesland konnte nicht geändert werden. Es wurde nichts geändert.')
+    }
   }
 
   function toggleDay(day) {
@@ -140,33 +152,8 @@ export default function Settings() {
           <label style={{ ...labelStyle, marginTop: 16 }}>Bundesland (Feiertage)</label>
           <select
             value={settings.bundesland || 'NW'}
-            onChange={async e => {
-              const newBl = e.target.value
-              const oldBl = settings.bundesland || 'NW'
-              if (newBl === oldBl) return
-              const choice = prompt('Feiertage ändern?\n1 = Rückwirkend (alle ersetzen)\n2 = Nur Zukunft\n3 = Abbrechen')
-              if (choice === '3' || !choice) return
-              await updateSetting('bundesland', newBl)
-              const today = toDateStr(new Date())
-              const existing = await db.vacations.where('type').equals('Feiertag').toArray()
-              if (choice === '1') {
-                for (const v of existing) await db.vacations.delete(v.id)
-              } else {
-                for (const v of existing) { if (v.startDate >= today) await db.vacations.delete(v.id) }
-              }
-              const thisYear = new Date().getFullYear()
-              const years = [thisYear, thisYear + 1, thisYear + 2]
-              const remaining = await db.vacations.where('type').equals('Feiertag').toArray()
-              for (const y of years) {
-                const feiertage = getFeiertage(y, newBl)
-                for (const ft of feiertage) {
-                  if (choice === '2' && ft.date < today) continue
-                  const exists = remaining.some(v => v.startDate === ft.date && v.endDate === ft.date)
-                  if (!exists) await db.vacations.add({ startDate: ft.date, endDate: ft.date, type: 'Feiertag', note: ft.name, halfDay: ft.halfDay || false })
-                }
-              }
-              try { localStorage.setItem('lastFeiertagSync', 'force') } catch {}
-              alert('Feiertage aktualisiert')
+            onChange={e => {
+              if (e.target.value !== (settings.bundesland || 'NW')) setBlChangeDialog(e.target.value)
             }}
             style={inputStyle}
           >
@@ -177,21 +164,11 @@ export default function Settings() {
           <button onClick={async () => {
             const bl = settings.bundesland || 'NW'
             const year = new Date().getFullYear()
-            const years = [year, year + 1]
-            let added = 0
-            for (const y of years) {
-              const feiertage = getFeiertage(y, bl)
-              const existing = await db.vacations.where('type').equals('Feiertag').toArray()
-              for (const ft of feiertage) {
-                const exists = existing.some(v => v.startDate === ft.date && v.endDate === ft.date)
-                if (!exists) {
-                  await db.vacations.add({ startDate: ft.date, endDate: ft.date, type: 'Feiertag', note: ft.name, halfDay: ft.halfDay || false })
-                  added++
-                }
-              }
-            }
+            const existing = await db.vacations.where('type').equals('Feiertag').toArray()
+            const missing = getMissingHolidays(existing, [year, year + 1], bl, settings.bundeslandSince)
+            await db.vacations.bulkAdd(missing)
             const blName = getBundeslaender().find(b => b.code === bl)?.name || bl
-            alert(`${added} Feiertage für ${year} und ${year + 1} eingetragen (${blName})`)
+            alert(`${missing.length} Feiertage für ${year} und ${year + 1} eingetragen (${blName})`)
           }} style={{
             marginTop: 8, padding: '10px 0', borderRadius: 8, border: 'none', width: '100%',
             background: 'var(--blue)', color: '#fff', fontSize: 14, fontWeight: 600, cursor: 'pointer',
@@ -464,48 +441,66 @@ export default function Settings() {
       </div>
 
       {hoursChangeDialog && (
-        <div style={{
-          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', zIndex: 300,
-          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24,
-        }}>
-          <div style={{ background: 'var(--card)', borderRadius: 16, padding: 24, width: '100%', maxWidth: 340, textAlign: 'center' }}>
-            <div style={{ fontSize: 17, fontWeight: 600, marginBottom: 8 }}>
-              Wochenstunden auf {hoursChangeDialog}h ändern?
-            </div>
-            <div style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: 24, lineHeight: 1.5 }}>
-              Soll die Änderung rückwirkend gelten oder erst ab heute?
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <button onClick={() => {
-                updateSetting('weeklyHours', hoursChangeDialog)
-                setHoursChangeDialog(null)
-              }} style={{
-                padding: '14px 0', borderRadius: 10, border: 'none',
-                background: 'var(--orange)', color: '#fff', fontSize: 15, fontWeight: 600, cursor: 'pointer',
-              }}>Rückwirkend</button>
-              <button onClick={async () => {
-                const yesterday = new Date()
-                yesterday.setDate(yesterday.getDate() - 1)
-                await db.settings.update(settings.id, {
-                  weeklyHours: hoursChangeDialog,
-                  partTimePeriods: [
-                    ...(settings.partTimePeriods || []),
-                    { startDate: '2020-01-01', endDate: toDateStr(yesterday), hours: settings.weeklyHours, note: 'Vorherige Arbeitszeit', id: Date.now() },
-                  ],
-                })
-                setHoursChangeDialog(null)
-              }} style={{
-                padding: '14px 0', borderRadius: 10, border: 'none',
-                background: 'var(--green)', color: '#000', fontSize: 15, fontWeight: 600, cursor: 'pointer',
-              }}>Ab heute</button>
-              <button onClick={() => setHoursChangeDialog(null)} style={{
-                padding: '14px 0', borderRadius: 10, border: '1px solid var(--divider)',
-                background: 'transparent', color: 'var(--text-secondary)', fontSize: 14, cursor: 'pointer',
-              }}>Abbrechen</button>
-            </div>
-          </div>
-        </div>
+        <ChangeDialog
+          title={`Wochenstunden auf ${hoursChangeDialog}h ändern?`}
+          text="Soll die Änderung rückwirkend gelten oder erst ab heute?"
+          onRetroactive={() => {
+            updateSetting('weeklyHours', hoursChangeDialog)
+            setHoursChangeDialog(null)
+          }}
+          onFromToday={async () => {
+            const yesterday = new Date()
+            yesterday.setDate(yesterday.getDate() - 1)
+            await db.settings.update(settings.id, {
+              weeklyHours: hoursChangeDialog,
+              partTimePeriods: [
+                ...(settings.partTimePeriods || []),
+                { startDate: '2020-01-01', endDate: toDateStr(yesterday), hours: settings.weeklyHours, note: 'Vorherige Arbeitszeit', id: Date.now() },
+              ],
+            })
+            setHoursChangeDialog(null)
+          }}
+          onCancel={() => setHoursChangeDialog(null)}
+        />
       )}
+
+      {blChangeDialog && (
+        <ChangeDialog
+          title={`Bundesland auf ${getBundeslaender().find(b => b.code === blChangeDialog)?.name} ändern?`}
+          text="Sollen die Feiertage auch für die Vergangenheit geändert werden oder erst ab heute? Rückwirkend kann sich dein Zeitkonto ändern. Selbst eingetragene Feiertage bleiben erhalten."
+          onRetroactive={() => applyBundesland('')}
+          onFromToday={() => applyBundesland(toDateStr(new Date()))}
+          onCancel={() => setBlChangeDialog(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+function ChangeDialog({ title, text, onRetroactive, onFromToday, onCancel }) {
+  return (
+    <div style={{
+      position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', zIndex: 300,
+      display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24,
+    }}>
+      <div style={{ background: 'var(--card)', borderRadius: 16, padding: 24, width: '100%', maxWidth: 340, textAlign: 'center' }}>
+        <div style={{ fontSize: 17, fontWeight: 600, marginBottom: 8 }}>{title}</div>
+        <div style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: 24, lineHeight: 1.5 }}>{text}</div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <button onClick={onRetroactive} style={{
+            padding: '14px 0', borderRadius: 10, border: 'none',
+            background: 'var(--orange)', color: '#fff', fontSize: 15, fontWeight: 600, cursor: 'pointer',
+          }}>Rückwirkend</button>
+          <button onClick={onFromToday} style={{
+            padding: '14px 0', borderRadius: 10, border: 'none',
+            background: 'var(--green)', color: '#000', fontSize: 15, fontWeight: 600, cursor: 'pointer',
+          }}>Ab heute</button>
+          <button onClick={onCancel} style={{
+            padding: '14px 0', borderRadius: 10, border: '1px solid var(--divider)',
+            background: 'transparent', color: 'var(--text-secondary)', fontSize: 14, cursor: 'pointer',
+          }}>Abbrechen</button>
+        </div>
+      </div>
     </div>
   )
 }

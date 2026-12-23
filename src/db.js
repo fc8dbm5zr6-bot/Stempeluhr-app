@@ -1,5 +1,5 @@
 import Dexie from 'dexie'
-import { getFeiertage } from './utils/feiertage'
+import { getFeiertage, getMissingHolidays, getStaleHolidays } from './utils/feiertage'
 
 export const db = new Dexie('StempeluhrDB')
 
@@ -9,6 +9,22 @@ db.version(4).stores({
   vacations: '++id, startDate, endDate, type',
   overtimeAdjustments: '++id, date',
 })
+
+// Wechselt das Bundesland und tauscht die Feiertage aus.
+// from: ab diesem Tag (davor bleibt alles, auch bei späteren Abgleichen), leer = rückwirkend in allen Jahren
+export function changeBundesland(settingsId, bundesland, from = '') {
+  return db.transaction('rw', db.settings, db.vacations, db.timeEntries, async () => {
+    const vacations = await db.vacations.toArray()
+    const firstEntry = await db.timeEntries.orderBy('date').first()
+    const thisYear = new Date().getFullYear()
+    const firstYear = Math.min(thisYear, ...[firstEntry?.date, ...vacations.map(v => v.startDate)]
+      .filter(Boolean).map(d => Number(d.slice(0, 4))))
+    const years = Array.from({ length: thisYear + 3 - firstYear }, (_, i) => firstYear + i)
+    await db.settings.update(settingsId, { bundesland, bundeslandSince: from })
+    await db.vacations.bulkDelete(getStaleHolidays(vacations, bundesland, from).map(v => v.id))
+    await db.vacations.bulkAdd(getMissingHolidays(vacations, years, bundesland, from))
+  })
+}
 
 export async function initDefaults() {
   const count = await db.settings.count()
@@ -82,15 +98,8 @@ export async function initDefaults() {
       }
       const cleanExisting = await db.vacations.where('type').equals('Feiertag').toArray()
 
-      for (const y of years) {
-        const feiertage = getFeiertage(y, bl)
-        for (const ft of feiertage) {
-          const exists = cleanExisting.some(v => v.startDate === ft.date && v.endDate === ft.date && v.type === 'Feiertag')
-          if (!exists) {
-            await db.vacations.add({ startDate: ft.date, endDate: ft.date, type: 'Feiertag', note: ft.name, halfDay: ft.halfDay || false })
-          }
-        }
-      }
+      // Vor einem Wechsel "ab heute" gilt das alte Bundesland, dort nichts nachtragen
+      await db.vacations.bulkAdd(getMissingHolidays(cleanExisting, years, bl, s?.bundeslandSince))
       try { localStorage.setItem('lastFeiertagSync', syncKey) } catch {}
     }
   } catch (e) {

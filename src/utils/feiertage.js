@@ -101,6 +101,27 @@ export function getFeiertage(year, bundesland = 'NW') {
   return all.sort((a, b) => a.date.localeCompare(b.date))
 }
 
+// Von der App angelegt (Datum und Name passen zu irgendeinem Bundesland), also nicht selbst eingetragen
+function isAutomatic(v) {
+  if (v.type !== 'Feiertag' || v.startDate !== v.endDate) return false
+  const year = Number(v.startDate.slice(0, 4))
+  return Object.keys(BUNDESLAENDER).some(bl => getFeiertage(year, bl).some(f => f.date === v.startDate && f.name === v.note))
+}
+
+// Automatisch angelegte Feiertage ab "from", die es im Bundesland nicht gibt
+export function getStaleHolidays(vacations, bundesland, from = '') {
+  return vacations.filter(v => v.startDate >= from && isAutomatic(v)
+    && !getFeiertage(Number(v.startDate.slice(0, 4)), bundesland).some(f => f.date === v.startDate))
+}
+
+// Feiertage des Bundeslands ab "from", die noch nicht eingetragen sind
+export function getMissingHolidays(vacations, years, bundesland, from = '') {
+  const known = new Set(vacations.filter(v => v.type === 'Feiertag' && v.startDate === v.endDate).map(v => v.startDate))
+  return years.flatMap(y => getFeiertage(y, bundesland))
+    .filter(f => f.date >= from && !known.has(f.date))
+    .map(f => ({ startDate: f.date, endDate: f.date, type: 'Feiertag', note: f.name, halfDay: f.halfDay || false }))
+}
+
 export function getBundeslaender() {
   return Object.entries(BUNDESLAENDER).map(([code, name]) => ({ code, name }))
 }
