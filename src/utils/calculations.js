@@ -160,8 +160,10 @@ export function isVacationDay(date, vacations) {
 export function getVacationType(date, vacations) {
   const d = typeof date === 'string' ? parseISO(date) : date
   const dateStr = format(d, 'yyyy-MM-dd')
-  const v = (vacations || []).find(v => dateStr >= v.startDate && dateStr <= v.endDate)
-  return v ? v.type : null
+  const matches = (vacations || []).filter(v => dateStr >= v.startDate && dateStr <= v.endDate)
+  if (matches.length === 0) return null
+  const nonFeiertag = matches.find(v => v.type !== 'Feiertag')
+  return nonFeiertag ? nonFeiertag.type : matches[0].type
 }
 
 export function toDateStr(date) {

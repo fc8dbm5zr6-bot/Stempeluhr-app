@@ -40,7 +40,7 @@ export async function initDefaults() {
   try {
     const now = new Date()
     const currentMonth = now.getMonth()
-    const syncKey = `${now.getFullYear()}-${currentMonth < 6 ? 'H1' : 'H2'}-v2`
+    const syncKey = `${now.getFullYear()}-${currentMonth < 6 ? 'H1' : 'H2'}-v3`
     let lastSync = null
     try { lastSync = localStorage.getItem('lastFeiertagSync') } catch {}
 
@@ -51,10 +51,22 @@ export async function initDefaults() {
       const years = [thisYear, thisYear + 1, thisYear + 2]
       const existing = await db.vacations.where('type').equals('Feiertag').toArray()
 
+      // Remove duplicates first
+      const seen = new Set()
+      for (const v of existing) {
+        const key = `${v.startDate}_${v.note || v.startDate}`
+        if (seen.has(key)) {
+          await db.vacations.delete(v.id)
+        } else {
+          seen.add(key)
+        }
+      }
+      const cleanExisting = await db.vacations.where('type').equals('Feiertag').toArray()
+
       for (const y of years) {
         const feiertage = getFeiertage(y, bl)
         for (const ft of feiertage) {
-          const exists = existing.some(v => v.startDate === ft.date && v.endDate === ft.date && v.type === 'Feiertag')
+          const exists = cleanExisting.some(v => v.startDate === ft.date && v.endDate === ft.date && v.type === 'Feiertag')
           if (!exists) {
             await db.vacations.add({ startDate: ft.date, endDate: ft.date, type: 'Feiertag', note: ft.name, halfDay: ft.halfDay || false })
           }
