@@ -1,8 +1,8 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
 import { useSettings, useWeekEntries, useAllVacations } from '../hooks/useTimeEntries'
 import {
-  getWeekNumber, getDayAbsence, getDayBalance, formatDuration, formatSigned, getDailyTargetForDate, calculateLiveMinutes, getDayEntries,
-  calculateWorkedMinutes, calculateRawWorkedMinutes, calculatePauseMinutes, getWeekDates, formatDateDE, getWeekdayNameDE, isVacationDay, getVacationType, toDateStr, MIN_REST_HOURS,
+  getWeekNumber, getDayAbsence, getDayBalance, formatDuration, formatSigned, getDailyTargetForDate, getWorkSummary, getDayEntries,
+  calculatePauseMinutes, getWeekDates, formatDateDE, getWeekdayNameDE, isVacationDay, getVacationType, toDateStr, MIN_REST_HOURS,
 } from '../utils/calculations'
 
 function PercentRing({ percent, size = 44, strokeWidth = 4, color }) {
@@ -76,9 +76,8 @@ export default function WeekView({ onSelectDay, initialDate }) {
     const dayEntries = getDayEntries(entries || [], dateStr)
     const openEntry = dateStr === todayStr ? dayEntries.find(e => !e.endTime && e.type === 'work') : null
     const liveExtra = openEntry ? (now - new Date(openEntry.startTime).getTime()) / 60000 : 0
-    const workedWithMultiplier = calculateWorkedMinutes(dayEntries) + calculateLiveMinutes(openEntry, now)
+    const { worked: workedWithMultiplier, raw: rawWorked, deduction } = getWorkSummary(dayEntries, dateStr, settings, dateStr === todayStr ? now : null)
     const dailyTarget = getDailyTargetForDate(date, settings)
-    const rawWorked = calculateRawWorkedMinutes(dayEntries) + liveExtra
 
     const multiplierBreakdown = {}
     dayEntries.filter(e => e.type === 'work' && e.startTime && e.endTime).forEach(e => {
@@ -108,7 +107,7 @@ export default function WeekView({ onSelectDay, initialDate }) {
     const pauseMin = calculatePauseMinutes(dayEntries)
     const lastEnd = dayEntries.filter(e => e.endTime).map(e => new Date(e.endTime).getTime()).sort().reverse()[0] || null
     const firstStart = dayEntries.filter(e => e.startTime).map(e => new Date(e.startTime).getTime()).sort()[0] || null
-    return { date, dateStr, worked: workedWithMultiplier, rawWorked, target, diff, percent, isWork, isVac, vacType, vacLabels: vacEntry?.labels || [], isHalf, dayOfWeek, isMissing, pauseMin, lastEnd, firstStart, multiplierBreakdown, hasMultipleMults }
+    return { date, dateStr, worked: workedWithMultiplier, rawWorked, deduction, target, diff, percent, isWork, isVac, vacType, vacLabels: vacEntry?.labels || [], isHalf, dayOfWeek, isMissing, pauseMin, lastEnd, firstStart, multiplierBreakdown, hasMultipleMults }
   })
 
   const totalWorked = days.reduce((s, d) => s + (d.isVac && !d.isHalf ? 0 : d.worked), 0)
@@ -202,7 +201,7 @@ export default function WeekView({ onSelectDay, initialDate }) {
                         {day.rawWorked > 0 && i === day.vacLabels.length - 1 && ` +${formatDuration(Math.max(0, day.diff))}`}
                       </div>
                     ))
-                  : (day.worked > 0 ? formatDuration(day.rawWorked) : '0Sek.')}
+                  : (day.worked > 0 ? formatDuration(day.hasMultipleMults ? day.rawWorked : day.worked) : '0Sek.')}
               </div>
               {!day.isVac && day.hasMultipleMults && day.rawWorked > 0 && (
                 <div style={{ fontSize: 11 }}>
@@ -214,10 +213,8 @@ export default function WeekView({ onSelectDay, initialDate }) {
                   <div style={{ color: 'var(--green)', fontWeight: 500 }}>= {formatDuration(day.worked)}</div>
                 </div>
               )}
-              {!day.isVac && !day.hasMultipleMults && day.worked !== day.rawWorked && day.rawWorked > 0 && (
-                <div style={{ fontSize: 11, color: 'var(--orange)' }}>
-                  ×{Object.keys(day.multiplierBreakdown)[0]?.replace('.', ',')} → {formatDuration(day.worked)}
-                </div>
+              {day.deduction > 0 && (
+                <div style={{ fontSize: 11, color: 'var(--orange)' }}>⏸ {formatDuration(-day.deduction)} Pause</div>
               )}
               {day.isWork && day.worked > 0 && (
                 <div style={{

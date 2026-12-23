@@ -2,7 +2,7 @@ import { useState, useRef } from 'react'
 import { useSettings, useTimeEntries, useAllVacations } from '../hooks/useTimeEntries'
 import { db } from '../db'
 import {
-  formatDuration, formatSigned, formatTime, getDailyTargetForDate, getDayBalance, calculateWorkedMinutes, calculateRawWorkedMinutes,
+  formatDuration, formatSigned, formatTime, getDailyTargetForDate, getDayBalance, getWorkSummary, isBreakRuleDisabled,
   calculatePauseMinutes, getWeekdayNameDE, formatDateDE, isVacationDay, getVacationType,
   getRequiredPause, MAX_WORK_MINUTES,
 } from '../utils/calculations'
@@ -44,9 +44,8 @@ export default function DayDetail({ date, onClose }) {
   const sortedEntries = [...(entries || [])].sort((a, b) =>
     new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
   )
-  const workedMin = calculateWorkedMinutes(sortedEntries)
+  const { worked: workedMin, raw: rawWorkedMin, deduction } = getWorkSummary(sortedEntries, date, settings)
   const pauseMin = calculatePauseMinutes(sortedEntries)
-  const rawWorkedMin = calculateRawWorkedMinutes(sortedEntries)
   const fullTargetMin = getDailyTargetForDate(date, settings)
   const { target, balance: diffMin } = getDayBalance(date, workedMin, allVacations, settings?.workDays || [1, 2, 3, 4, 5], fullTargetMin)
   const dailyTargetMin = target || fullTargetMin
@@ -170,7 +169,7 @@ export default function DayDetail({ date, onClose }) {
         {(settings?.mandatoryBreaksEnabled || settings?.restPeriodsEnabled) && workedMin > 0 && (() => {
           let overrides = []
           try { overrides = JSON.parse(localStorage.getItem('restPeriodOverrides') || '[]') } catch {}
-          const isOverridden = overrides.includes(date)
+          const isOverridden = isBreakRuleDisabled(date)
           if (isOverridden) return (
             <div style={{ background: 'var(--card)', borderRadius: 10, padding: '8px 14px', marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Pausen-/Ruhezeiten deaktiviert</span>
@@ -182,14 +181,14 @@ export default function DayDetail({ date, onClose }) {
             </div>
           )
           const req = getRequiredPause(rawWorkedMin)
-          const pauseDeficit = settings?.mandatoryBreaksEnabled && req > 0 && pauseMin < req ? Math.ceil(req - pauseMin) : 0
+          const pauseDeficit = Math.ceil(deduction)
           const overMax = settings?.restPeriodsEnabled && rawWorkedMin > MAX_WORK_MINUTES
           if (!pauseDeficit && !overMax) return null
           return (
             <div style={{ background: 'rgba(255, 159, 10, 0.1)', borderRadius: 10, padding: '10px 14px', marginBottom: 12 }}>
               {pauseDeficit > 0 && (
                 <div style={{ fontSize: 13, color: 'var(--orange)', marginBottom: 4 }}>
-                  ⏸ Pausenzeit aufgerundet: +{pauseDeficit}min (gesetzlich {req}min)
+                  ⏸ Pausenzeit aufgerundet: {pauseDeficit}min von der Arbeitszeit abgezogen (gesetzlich {req}min)
                 </div>
               )}
               {overMax && (

@@ -34,6 +34,7 @@ export default function Settings() {
   const allVacations = useLiveQuery(() => db.vacations.toArray()) || []
 
   if (!settings) return null
+  const giftedDays = !!settings.halfDaysGifted
 
   async function updateSetting(key, value) {
     await db.settings.update(settings.id, { [key]: value })
@@ -200,16 +201,16 @@ export default function Settings() {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 16, marginBottom: 8 }}>
             <div>
               <div style={{ fontSize: 14 }}>24.12. + 31.12. geschenkt</div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Halbe Tage frei vom AG</div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{giftedDays ? 'Halbe Tage frei vom AG' : 'Normale Arbeitstage'}</div>
             </div>
-            <button onClick={() => updateSetting('halfDaysGifted', !settings.halfDaysGifted)} style={{
+            <button onClick={() => updateSetting('halfDaysGifted', !giftedDays)} style={{
               width: 51, height: 31, borderRadius: 16, border: 'none',
-              background: settings.halfDaysGifted ? 'var(--purple)' : 'var(--text-muted)',
+              background: giftedDays ? 'var(--purple)' : 'var(--text-muted)',
               position: 'relative', cursor: 'pointer', transition: 'background 0.3s',
             }}>
               <div style={{
                 width: 27, height: 27, borderRadius: 14, background: '#fff',
-                position: 'absolute', top: 2, left: settings.halfDaysGifted ? 22 : 2, transition: 'left 0.3s',
+                position: 'absolute', top: 2, left: giftedDays ? 22 : 2, transition: 'left 0.3s',
               }} />
             </button>
           </div>
@@ -377,7 +378,7 @@ export default function Settings() {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px' }}>
           <div>
             <div style={{ fontSize: 15 }}>⏸ Gesetzliche Pausenzeiten</div>
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Pausen auf Minimum aufrunden</div>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Fehlende Pause wird von der Arbeitszeit abgezogen</div>
           </div>
           <button onClick={() => updateSetting('mandatoryBreaksEnabled', !settings.mandatoryBreaksEnabled)} style={{
             width: 51, height: 31, borderRadius: 16, border: 'none',

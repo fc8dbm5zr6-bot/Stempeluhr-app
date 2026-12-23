@@ -3,8 +3,8 @@ import { useTimer } from '../hooks/useTimer'
 import { useSettings } from '../hooks/useTimeEntries'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db'
-import { formatDuration, formatSigned, formatTime, getDailyTargetForDate, getDayBalance, getOvertimeBalance, calculateWorkedMinutes, calculateRawWorkedMinutes, calculateLiveMinutes, calculatePauseMinutes, toDateStr, countAbsenceWorkDays, countAbsenceWorkDaysInYear, getRequiredPause, MAX_WORK_MINUTES, MIN_REST_HOURS } from '../utils/calculations'
-import { useVacations, useOvertimeAdjustments } from '../hooks/useTimeEntries'
+import { formatDuration, formatSigned, formatTime, getDailyTargetForDate, getDayBalance, getOvertimeBalance, getWorkSummary, isBreakRuleDisabled, calculatePauseMinutes, toDateStr, countAbsenceWorkDays, countAbsenceWorkDaysInYear, getRequiredPause, MAX_WORK_MINUTES, MIN_REST_HOURS } from '../utils/calculations'
+import { useVacations, useAllVacations, useOvertimeAdjustments } from '../hooks/useTimeEntries'
 import EditEntryModal from './EditEntryModal'
 
 function pad(n) {
@@ -24,7 +24,7 @@ export default function Timer({ onShowDay, onShowVacations, onAddAbsence, onShow
   const [editingEntry, setEditingEntry] = useState(null)
   const currentYear = new Date().getFullYear()
   const allEntries = useLiveQuery(() => db.timeEntries.toArray(), [], [])
-  const allVacations = useLiveQuery(() => db.vacations.toArray(), [], [])
+  const allVacations = useAllVacations()
   const yearVacations = useVacations(currentYear)
   const adjustments = useOvertimeAdjustments()
 
@@ -38,9 +38,9 @@ export default function Timer({ onShowDay, onShowVacations, onAddAbsence, onShow
     ? overrides[String(currentYear)]
     : (settings?.vacationDaysPerYear || 30)
 
-  const workedMin = calculateWorkedMinutes(todayEntries || [])
-  const totalWorkedMin = workedMin + calculateLiveMinutes(openEntry, now)
-  const rawWorkedMin = calculateRawWorkedMinutes(todayEntries || []) + (status === 'running' ? elapsed / 60 : 0)
+  const { worked: totalWorkedMin, gross: grossMin, raw: rawWorkedMin, pause: breakMin, deduction: pauseDeduction } =
+    getWorkSummary(todayEntries, activeDate, settings, now)
+  const breakRuleOff = isBreakRuleDisabled(activeDate)
   const pauseMin = calculatePauseMinutes(todayEntries || []) + (status === 'paused' ? elapsed / 60 : 0)
   const { target, balance: diffMin } = getDayBalance(activeDate, totalWorkedMin, allVacations, workDays, fullTargetMin)
   // An halben freien Tagen zählt das halbe Soll, an ganz freien Tagen bleibt das volle als Orientierung
@@ -48,13 +48,17 @@ export default function Timer({ onShowDay, onShowVacations, onAddAbsence, onShow
   const percent = dailyTargetMin > 0 ? Math.min(Math.round((totalWorkedMin / dailyTargetMin) * 100), 999) : 0
 
   const nowDate = new Date()
-  const remainingMin = Math.max(0, dailyTargetMin - totalWorkedMin)
+  // Eine noch fehlende Mindestpause verschiebt den Feierabend
+  const missingPause = settings?.mandatoryBreaksEnabled && !breakRuleOff
+    ? Math.max(0, getRequiredPause(dailyTargetMin) - breakMin - pauseDeduction) : 0
+  const openTargetMin = dailyTargetMin - totalWorkedMin
+  const remainingMin = openTargetMin > 0 ? openTargetMin + missingPause : 0
   const finishTime = new Date(nowDate.getTime() + remainingMin * 60000)
   const finishStr = `${pad(finishTime.getHours())}:${pad(finishTime.getMinutes())}`
 
   const diffColor = diffMin >= 0 ? 'var(--green)' : 'var(--red)'
 
-  const totalDaySeconds = Math.round(totalWorkedMin * 60)
+  const totalDaySeconds = Math.round(grossMin * 60)
   const timerDisplay = formatElapsed(totalDaySeconds)
 
   const overtimeBalance = useMemo(
@@ -254,8 +258,8 @@ export default function Timer({ onShowDay, onShowVacations, onAddAbsence, onShow
         const requiredPause = getRequiredPause(rawWorkedMin)
         const nearMax = rawWorkedMin > MAX_WORK_MINUTES - 60
         const showRest = settings?.restPeriodsEnabled
-        const showBreaks = settings?.mandatoryBreaksEnabled
-        const hasContent = (showRest && restUntil && status === 'idle') || (showRest && nearMax && status === 'running') || (showBreaks && requiredPause > 0 && pauseMin < requiredPause)
+        const showBreaks = settings?.mandatoryBreaksEnabled && !breakRuleOff
+        const hasContent = (showRest && restUntil && status === 'idle') || (showRest && nearMax && status === 'running') || (showBreaks && requiredPause > 0 && breakMin < requiredPause)
         if (!hasContent) return null
         return (
           <div style={{ background: 'var(--card)', borderRadius: 12, padding: '10px 14px', marginBottom: 12 }}>
@@ -271,10 +275,10 @@ export default function Timer({ onShowDay, onShowVacations, onAddAbsence, onShow
                 <span style={{ color: 'var(--red)' }}>{rawWorkedMin >= MAX_WORK_MINUTES ? '10h erreicht!' : `noch ${Math.ceil(MAX_WORK_MINUTES - rawWorkedMin)}min`}</span>
               </div>
             )}
-            {showBreaks && requiredPause > 0 && pauseMin < requiredPause && (
+            {showBreaks && requiredPause > 0 && breakMin < requiredPause && (
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, padding: '2px 0' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>⏸ Mindestpause</span>
-                <span style={{ color: 'var(--orange)' }}>{requiredPause}min (noch {Math.ceil(requiredPause - pauseMin)}min)</span>
+                <span style={{ color: 'var(--orange)' }}>{requiredPause}min ({pauseDeduction > 0 ? `${Math.ceil(pauseDeduction)}min abgezogen` : `noch ${Math.ceil(requiredPause - breakMin)}min`})</span>
               </div>
             )}
           </div>

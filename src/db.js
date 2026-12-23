@@ -24,6 +24,7 @@ export async function initDefaults() {
       multipliers: [1, 1.25, 1.5, 2],
       restPeriodsEnabled: false,
       mandatoryBreaksEnabled: false,
+      halfDaysGifted: false,
     })
   } else {
     const s = await db.settings.toCollection().first()
@@ -48,6 +49,11 @@ export async function initDefaults() {
   } catch (e) {
     console.error('Feiertag-Korrektur fehlgeschlagen:', e)
   }
+
+  // "Feiertage synchronisieren" hat Heiligabend/Silvester früher ohne halbtags-Kennzeichen angelegt
+  await db.vacations.where('type').equals('Feiertag')
+    .filter(v => v.halfDay === undefined && ['Heiligabend', 'Silvester'].includes(v.note))
+    .modify({ halfDay: true })
 
   // Feiertage automatisch synchronisieren (Jan + Jul, für laufendes + 2 Folgejahre)
   try {

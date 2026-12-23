@@ -1,11 +1,10 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
 import { db } from '../db'
-import { useLiveQuery } from 'dexie-react-hooks'
-import { useSettings, useMonthEntries } from '../hooks/useTimeEntries'
+import { useSettings, useMonthEntries, useAllVacations } from '../hooks/useTimeEntries'
 import { addDays } from 'date-fns'
 import {
   getWeekNumber, getDayAbsence, getDayBalance, countAbsenceWorkDays, formatDayCount, formatDuration, formatSigned, getDailyTargetForDate, getDayEntries,
-  calculateWorkedMinutes, calculateLiveMinutes, getMonthMondays, getVacationType, toDateStr,
+  getWorkSummary, getMonthMondays, getVacationType, toDateStr,
 } from '../utils/calculations'
 
 const MONTH_NAMES = [
@@ -34,7 +33,7 @@ export default function MonthView({ onSelectWeek, onAddAbsence }) {
   const nextMonthEntries = useMonthEntries(month === 11 ? year + 1 : year, month === 11 ? 0 : month + 1)
   const allEntries = [...(prevMonthEntries || []), ...(entries || []), ...(nextMonthEntries || [])]
   // Alle Jahre laden, damit Abwesenheiten über den Jahreswechsel mitzählen
-  const vacations = useLiveQuery(() => db.vacations.orderBy('startDate').toArray(), [], [])
+  const vacations = useAllVacations()
 
   const workDays = settings?.workDays || [1, 2, 3, 4, 5]
   const todayStr = toDateStr(new Date())
@@ -52,7 +51,7 @@ export default function MonthView({ onSelectWeek, onAddAbsence }) {
       const dateStr = toDateStr(date)
       const dailyTarget = getDailyTargetForDate(date, settings)
       const dayEntries = getDayEntries(allEntries, dateStr)
-      const worked = calculateWorkedMinutes(dayEntries)
+      const { worked } = getWorkSummary(dayEntries, dateStr, settings, dateStr === todayStr ? now : null)
       const dow = date.getDay() === 0 ? 7 : date.getDay()
       const isWork = workDays.includes(dow)
       const vacType = getVacationType(date, vacations || [])
@@ -65,10 +64,6 @@ export default function MonthView({ onSelectWeek, onAddAbsence }) {
         vacationMin += dailyTarget * halfFactor
       }
       workedMin += worked
-      if (dateStr === todayStr) {
-        const openEntry = dayEntries.find(e => !e.endTime && e.type === 'work')
-        workedMin += calculateLiveMinutes(openEntry, now)
-      }
     })
 
     const workedH = workedMin / 60
@@ -89,11 +84,7 @@ export default function MonthView({ onSelectWeek, onAddAbsence }) {
   for (let d = 1; d <= daysInMonth; d++) {
     const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
     const dayEntries = getDayEntries(entries || [], dateStr)
-    let worked = calculateWorkedMinutes(dayEntries)
-    if (dateStr === todayStr) {
-      const openEntry = dayEntries.find(e => !e.endTime && e.type === 'work')
-      worked += calculateLiveMinutes(openEntry, now)
-    }
+    const { worked } = getWorkSummary(dayEntries, dateStr, settings, dateStr === todayStr ? now : null)
     const { target, balance } = getDayBalance(dateStr, worked, vacations, workDays, getDailyTargetForDate(dateStr, settings))
     totalWorked += worked
     totalSoll += target

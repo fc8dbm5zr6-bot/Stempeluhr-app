@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db'
+import { filterGiftedDays } from '../utils/calculations'
 import { format, addDays, startOfWeek } from 'date-fns'
 
 export function useTimeEntries(dateStr) {
@@ -37,6 +38,8 @@ export function useSettings() {
   return useLiveQuery(() => db.settings.toCollection().first(), [], null)
 }
 
+const applyGifted = async vacations => filterGiftedDays(vacations, await db.settings.toCollection().first())
+
 // Alle Abwesenheiten, die das Jahr berühren (auch über den Jahreswechsel)
 export function useVacations(year) {
   return useLiveQuery(
@@ -47,6 +50,7 @@ export function useVacations(year) {
         .belowOrEqual(`${year}-12-31`)
         .filter(v => v.endDate >= `${year}-01-01`)
         .toArray()
+        .then(applyGifted)
     },
     [year],
     []
@@ -54,7 +58,7 @@ export function useVacations(year) {
 }
 
 export function useAllVacations() {
-  return useLiveQuery(() => db.vacations.toArray(), [], [])
+  return useLiveQuery(() => db.vacations.orderBy('startDate').toArray().then(applyGifted), [], [])
 }
 
 export function useOvertimeAdjustments() {

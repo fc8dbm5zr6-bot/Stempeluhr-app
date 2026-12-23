@@ -1,13 +1,13 @@
 import { useState, useRef } from 'react'
 import { db } from '../db'
-import { useSettings } from '../hooks/useTimeEntries'
+import { useSettings, useAllVacations } from '../hooks/useTimeEntries'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { formatDuration, formatSigned, getMonthlyBalances, toDateStr } from '../utils/calculations'
 
 export default function OvertimeAccount({ onClose }) {
   const settings = useSettings()
   const allEntries = useLiveQuery(() => db.timeEntries.toArray()) || []
-  const allVacations = useLiveQuery(() => db.vacations.toArray()) || []
+  const allVacations = useAllVacations()
   const adjustments = useLiveQuery(() => db.overtimeAdjustments.toArray()) || []
   const [showAddForm, setShowAddForm] = useState(false)
   const [adjHours, setAdjHours] = useState('')

@@ -1,8 +1,8 @@
 import { useState, useRef } from 'react'
 import { db } from '../db'
-import { useSettings } from '../hooks/useTimeEntries'
+import { useSettings, useAllVacations } from '../hooks/useTimeEntries'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { getWorkingDaysInMonth, toDateStr, calculateWorkedMinutes, getDayEntries, formatDuration, countAbsenceWorkDaysInYear } from '../utils/calculations'
+import { getWorkingDaysInMonth, toDateStr, getWorkSummary, getDayEntries, formatDuration, countAbsenceWorkDaysInYear } from '../utils/calculations'
 
 export default function YearSummary({ onClose }) {
   const [year, setYear] = useState(new Date().getFullYear())
@@ -13,7 +13,7 @@ export default function YearSummary({ onClose }) {
   const vacationBudget = overrides[String(year)] !== undefined ? overrides[String(year)] : vacationDaysPerYear
 
   const allEntries = useLiveQuery(() => db.timeEntries.toArray(), [], [])
-  const allVacations = useLiveQuery(() => db.vacations.toArray(), [], [])
+  const allVacations = useAllVacations()
 
   const touchStart = useRef(null)
 
@@ -37,7 +37,7 @@ export default function YearSummary({ onClose }) {
   }
   yearDates.forEach(dateStr => {
     const dayEntries = getDayEntries(allEntries || [], dateStr)
-    totalWorkedMin += calculateWorkedMinutes(dayEntries)
+    totalWorkedMin += getWorkSummary(dayEntries, dateStr, settings).worked
   })
 
   const yearVacs = (allVacations || []).filter(v => v.startDate <= `${year}-12-31` && v.endDate >= `${year}-01-01`)

@@ -111,12 +111,6 @@ export function calculateWorkedMinutes(entries) {
     }, 0)
 }
 
-// Bisherige Minuten eines laufenden Arbeitseintrags (mit Zuschlag)
-export function calculateLiveMinutes(openEntry, now) {
-  if (!openEntry || openEntry.type !== 'work' || !openEntry.startTime) return 0
-  return Math.max(0, (now - new Date(openEntry.startTime).getTime()) / 60000) * (openEntry.multiplier || 1)
-}
-
 export function calculateRawWorkedMinutes(entries) {
   return (entries || [])
     .filter(e => e.type === 'work' && e.startTime && e.endTime)
@@ -137,6 +131,43 @@ export function calculatePauseMinutes(entries) {
     }, 0)
 }
 
+// Minuten, die bei zu kurzer Pause von der Arbeitszeit abgehen (gesetzliche Mindestpause).
+// Nie mehr als nötig: 6:10 Std. ohne Pause werden zu 6:00 Std., nicht zu 5:40 Std.
+export function getPauseDeduction(rawMin, pauseMin) {
+  const isEnough = x => pauseMin + x >= getRequiredPause(rawMin - x)
+  return [0, rawMin - 540, rawMin - 360, 30 - pauseMin, 45 - pauseMin]
+    .filter(x => x >= 0)
+    .sort((a, b) => a - b)
+    .find(isEnough) ?? 0
+}
+
+// Tage, an denen die Pausen-/Ruhezeitregeln in der Tagesansicht abgeschaltet wurden
+export function isBreakRuleDisabled(dateStr) {
+  try { return JSON.parse(localStorage.getItem('restPeriodOverrides') || '[]').includes(dateStr) } catch { return false }
+}
+
+// Zentrale Auswertung der Einträge eines Tages.
+// now: nur für den laufenden Tag angeben, dann zählen offene Einträge bis jetzt mit.
+// worked = angerechnete Zeit (mit Zuschlag, abzüglich fehlender Mindestpause), raw = gestempelte Arbeitszeit,
+// pause = Pausen inkl. Lücken zwischen den Einträgen
+export function getWorkSummary(entries, dateStr, settings, now = null) {
+  const list = (entries || [])
+    .filter(e => e.startTime && (e.endTime || now))
+    .map(e => e.endTime ? e : { ...e, endTime: new Date(Math.max(now, new Date(e.startTime))).toISOString() })
+    .sort((a, b) => new Date(a.startTime) - new Date(b.startTime))
+  const gross = calculateWorkedMinutes(list)
+  const raw = calculateRawWorkedMinutes(list)
+  let pause = calculatePauseMinutes(list)
+  let lastEnd = null
+  for (const e of list) {
+    const start = new Date(e.startTime).getTime()
+    if (lastEnd !== null && start > lastEnd) pause += (start - lastEnd) / 60000
+    lastEnd = Math.max(lastEnd ?? 0, new Date(e.endTime).getTime())
+  }
+  const deduction = settings?.mandatoryBreaksEnabled && raw > 0 && !isBreakRuleDisabled(dateStr) ? getPauseDeduction(raw, pause) : 0
+  return { worked: deduction > 0 ? gross * (1 - deduction / raw) : gross, gross, raw, pause, deduction }
+}
+
 export function getWeekDates(date) {
   const monday = startOfWeek(date, { weekStartsOn: 1 })
   return Array.from({ length: 7 }, (_, i) => addDays(monday, i))
@@ -148,6 +179,12 @@ export function getMonthMondays(year, month) {
   const mondays = []
   for (let d = startOfWeek(new Date(year, month, 1), { weekStartsOn: 1 }); d <= last; d = addDays(d, 7)) mondays.push(d)
   return mondays
+}
+
+// Halbe freie Tage am 24.12. und 31.12. gelten nur, wenn der Arbeitgeber sie schenkt (Standard: aus)
+export function filterGiftedDays(vacations, settings) {
+  if (settings?.halfDaysGifted) return vacations
+  return vacations.filter(v => !(v.type === 'Feiertag' && v.halfDay && /-12-(24|31)$/.test(v.startDate)))
 }
 
 export function isVacationDay(date, vacations) {
@@ -213,7 +250,7 @@ export function getMonthlyBalances(entries, vacations, settings, todayStr) {
       m = { year: d.getFullYear(), month: d.getMonth(), workedMin: 0, sollMin: 0, diffMin: 0 }
       months.push(m)
     }
-    const worked = calculateWorkedMinutes(byDate[dateStr])
+    const { worked } = getWorkSummary(byDate[dateStr], dateStr, settings)
     const { target, balance } = getDayBalance(dateStr, worked, paidAbsences, workDays, getDailyTargetForDate(d, settings))
     // Der heutige Tag zählt erst mit, wenn er vorbei oder im Plus ist
     if (dateStr === todayStr && balance < 0) continue

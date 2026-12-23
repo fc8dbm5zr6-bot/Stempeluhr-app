@@ -61,6 +61,33 @@ test('Freizeitausgleich senkt das Zeitkonto, sobald der Tag vorbei ist', () => {
   assert.equal(c.getOvertimeBalance(later, [fza('2026-05-14', '2026-05-17'), ft], settings, [], '2026-05-17'), -480)
 })
 
+test('Fehlende Mindestpause wird abgezogen, aber nie mehr als nötig', () => {
+  const cases = [[360, 0, 0], [370, 0, 10], [480, 0, 30], [480, 20, 10], [480, 30, 0], [550, 30, 10], [600, 0, 45], [600, 30, 15], [600, 45, 0]]
+  for (const [raw, pause, x] of cases) assert.equal(c.getPauseDeduction(raw, pause), x, `${raw}/${pause}`)
+  const on = { ...settings, mandatoryBreaksEnabled: true }
+  const d = '2026-05-04'
+  assert.equal(c.getWorkSummary([work(d, '08:00', '16:00')], d, settings).worked, 480)
+  assert.equal(c.getWorkSummary([work(d, '08:00', '16:00')], d, on).worked, 450)
+  // Aus- und wieder eingestempelt: Lücke zählt als Pause
+  assert.equal(c.getWorkSummary([work(d, '08:00', '12:00'), work(d, '12:30', '16:30')], d, on).worked, 480)
+  assert.equal(c.getOvertimeBalance([work(d, '08:00', '16:30')], [], on, [], '2026-05-05'), 0)
+  // Laufender Eintrag zählt nur mit now
+  const open = { ...work(d, '08:00', '09:00'), endTime: null }
+  assert.equal(c.getWorkSummary([open], d, on).worked, 0)
+  assert.equal(c.getWorkSummary([open], d, on, new Date(`${d}T10:00:00`).getTime()).worked, 120)
+})
+
+test('24.12. und 31.12. sind nur halb frei, wenn sie geschenkt sind', () => {
+  const vac = [
+    { type: 'Feiertag', startDate: '2026-12-24', endDate: '2026-12-24', halfDay: true },
+    { type: 'Feiertag', startDate: '2026-12-25', endDate: '2026-12-25', halfDay: false },
+    { type: 'Urlaub', startDate: '2026-12-31', endDate: '2026-12-31', halfDay: true },
+  ]
+  assert.deepEqual(c.filterGiftedDays(vac, {}), vac.slice(1)) // Standard: aus
+  assert.equal(c.filterGiftedDays(vac, { halfDaysGifted: true }).length, 3)
+  assert.deepEqual(c.filterGiftedDays(vac, { halfDaysGifted: false }), vac.slice(1))
+})
+
 test('Halber freier Tag mit 4h Arbeit ist ausgeglichen', () => {
   const vac = [{ id: 1, type: 'Feiertag', startDate: '2026-12-24', endDate: '2026-12-24', halfDay: true }]
   assert.deepEqual(c.getDayBalance('2026-12-24', 240, vac, settings.workDays, 480), { target: 240, balance: 0 })
