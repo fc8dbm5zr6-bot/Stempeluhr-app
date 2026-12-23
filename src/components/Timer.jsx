@@ -3,7 +3,7 @@ import { useTimer } from '../hooks/useTimer'
 import { useSettings } from '../hooks/useTimeEntries'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db'
-import { formatDuration, formatTime, calculateDailyTarget, calculateWorkedMinutes, calculatePauseMinutes, toDateStr, getVacationType, countAbsenceWorkDays, getRequiredPause, MAX_WORK_MINUTES, MIN_REST_HOURS } from '../utils/calculations'
+import { formatDuration, formatTime, calculateDailyTarget, calculateWorkedMinutes, calculatePauseMinutes, toDateStr, getVacationType, getDayAbsence, countAbsenceWorkDays, getRequiredPause, MAX_WORK_MINUTES, MIN_REST_HOURS } from '../utils/calculations'
 
 function pad(n) {
   return String(n).padStart(2, '0')
@@ -81,7 +81,7 @@ export default function Timer({ onShowDay, onShowVacations, onAddAbsence, onShow
     for (let d = new Date(firstEntryDate + 'T12:00:00'); d <= today; d.setDate(d.getDate() + 1)) {
       const ds = toDateStr(d)
       const dow = d.getDay() === 0 ? 7 : d.getDay()
-      const vac = allVacations.find(v => ds >= v.startDate && ds <= v.endDate)
+      const vac = getDayAbsence(ds, allVacations)
       const vacType = vac ? vac.type : null
       const isHalf = vac ? vac.halfDay : false
       const dayEntries = allEntries.filter(e => e.date === ds)

@@ -1,7 +1,7 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
 import { useSettings, useWeekEntries, useVacations } from '../hooks/useTimeEntries'
 import {
-  getWeekNumber, formatDuration, calculateDailyTarget, getDayEntries,
+  getWeekNumber, getDayAbsence, formatDuration, calculateDailyTarget, getDayEntries,
   calculateWorkedMinutes, calculateRawWorkedMinutes, calculatePauseMinutes, getWeekDates, formatDateDE, getWeekdayNameDE, isVacationDay, getVacationType, toDateStr, MIN_REST_HOURS,
 } from '../utils/calculations'
 
@@ -105,7 +105,7 @@ export default function WeekView({ onSelectDay, initialDate }) {
     const isWork = workDays.includes(dayOfWeek)
     const isVac = isVacationDay(date, vacations || [])
     const vacType = getVacationType(date, vacations || [])
-    const vacEntry = (vacations || []).find(v => dateStr >= v.startDate && dateStr <= v.endDate)
+    const vacEntry = getDayAbsence(date, vacations)
     const isHalf = vacEntry?.halfDay || false
     const target = (isWork && !isVac) ? dailyTarget : (isWork && isVac && isHalf ? dailyTarget / 2 : 0)
     const diff = isVac ? Math.max(0, workedWithMultiplier - (isWork ? dailyTarget : 0)) : (isWork ? workedWithMultiplier - dailyTarget : workedWithMultiplier)

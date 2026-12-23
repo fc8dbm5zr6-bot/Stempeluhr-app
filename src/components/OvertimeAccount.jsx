@@ -4,7 +4,7 @@ import { useSettings } from '../hooks/useTimeEntries'
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
   formatDuration, calculateDailyTarget, calculateWorkedMinutes,
-  getWorkingDaysInMonth, isVacationDay, getVacationType, getDayEntries, toDateStr,
+  getWorkingDaysInMonth, isVacationDay, getVacationType, getDayAbsence, getDayEntries, toDateStr,
 } from '../utils/calculations'
 
 export default function OvertimeAccount({ onClose }) {
@@ -36,7 +36,7 @@ export default function OvertimeAccount({ onClose }) {
       if (firstEntryDate && dateStr < firstEntryDate) continue
       if (dateObj > today) continue
       const dow = dateObj.getDay() === 0 ? 7 : dateObj.getDay()
-      const vac = allVacations.find(v => dateStr >= v.startDate && dateStr <= v.endDate)
+      const vac = getDayAbsence(dateStr, allVacations)
       const vacType = vac ? vac.type : null
       const dayEntries = getDayEntries(allEntries, dateStr)
 

@@ -157,13 +157,23 @@ export function isVacationDay(date, vacations) {
   return (vacations || []).some(v => dateStr >= v.startDate && dateStr <= v.endDate)
 }
 
-export function getVacationType(date, vacations) {
-  const d = typeof date === 'string' ? parseISO(date) : date
-  const dateStr = format(d, 'yyyy-MM-dd')
+// Fasst alle Abwesenheiten eines Tages zusammen: halber Feiertag + Urlaub = ganzer Tag.
+// Mehrere Einträge desselben Typs (z.B. doppelte Feiertage) zählen nur einmal.
+export function getDayAbsence(date, vacations) {
+  const dateStr = toDateStr(date)
   const matches = (vacations || []).filter(v => dateStr >= v.startDate && dateStr <= v.endDate)
   if (matches.length === 0) return null
-  const nonFeiertag = matches.find(v => v.type !== 'Feiertag')
-  return nonFeiertag ? nonFeiertag.type : matches[0].type
+  const coverage = {}
+  for (const v of matches) {
+    coverage[v.type] = Math.max(coverage[v.type] || 0, v.halfDay ? 0.5 : 1)
+  }
+  const total = Object.values(coverage).reduce((a, b) => a + b, 0)
+  const main = matches.find(v => v.type !== 'Feiertag') || matches[0]
+  return { type: main.type, halfDay: total < 1 }
+}
+
+export function getVacationType(date, vacations) {
+  return getDayAbsence(date, vacations)?.type || null
 }
 
 export function toDateStr(date) {

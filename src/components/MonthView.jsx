@@ -3,7 +3,7 @@ import { db } from '../db'
 import { useSettings, useMonthEntries, useVacations } from '../hooks/useTimeEntries'
 import { startOfWeek, addDays, getISOWeek, format } from 'date-fns'
 import {
-  getWeekNumber, formatDuration, calculateDailyTarget, getDayEntries,
+  getWeekNumber, getDayAbsence, formatDuration, calculateDailyTarget, getDayEntries,
   calculateWorkedMinutes, getMonthWeeks, getWorkingDaysInMonth, getWorkingDaysUpToDate, isVacationDay, getVacationType, toDateStr,
 } from '../utils/calculations'
 
@@ -59,7 +59,7 @@ export default function MonthView({ onSelectWeek, onAddAbsence }) {
       const dow = date.getDay() === 0 ? 7 : date.getDay()
       const isWork = workDays.includes(dow)
       const vacType = getVacationType(date, vacations || [])
-      const vacEntry = (vacations || []).find(v => dateStr >= v.startDate && dateStr <= v.endDate)
+      const vacEntry = getDayAbsence(date, vacations)
       const halfFactor = vacEntry?.halfDay ? 0.5 : 1
 
       if (vacType === 'Krankheit' && isWork) {
