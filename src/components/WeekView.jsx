@@ -115,7 +115,7 @@ export default function WeekView({ onSelectDay, initialDate }) {
     const pauseMin = calculatePauseMinutes(dayEntries)
     const lastEnd = dayEntries.filter(e => e.endTime).map(e => new Date(e.endTime).getTime()).sort().reverse()[0] || null
     const firstStart = dayEntries.filter(e => e.startTime).map(e => new Date(e.startTime).getTime()).sort()[0] || null
-    return { date, dateStr, worked: workedWithMultiplier, rawWorked, target, diff, percent, isWork, isVac, vacType, isHalf, dayOfWeek, isMissing, pauseMin, lastEnd, firstStart, multiplierBreakdown, hasMultipleMults }
+    return { date, dateStr, worked: workedWithMultiplier, rawWorked, target, diff, percent, isWork, isVac, vacType, vacLabels: vacEntry?.labels || [], isHalf, dayOfWeek, isMissing, pauseMin, lastEnd, firstStart, multiplierBreakdown, hasMultipleMults }
   })
 
   const totalWorked = days.reduce((s, d) => s + (d.isVac ? 0 : d.worked), 0)
@@ -205,7 +205,12 @@ export default function WeekView({ onSelectDay, initialDate }) {
                 {day.isMissing
                   ? 'Fehlt'
                   : day.isVac
-                  ? (day.rawWorked > 0 ? `${day.isHalf ? '½ ' : ''}${day.vacType} +${formatDuration(Math.max(0, day.worked - (day.isHalf ? dailyTarget / 2 : dailyTarget)))}` : `${day.isHalf ? '½ ' : ''}${day.vacType}`)
+                  ? day.vacLabels.map((label, i) => (
+                      <div key={label}>
+                        {label}
+                        {day.rawWorked > 0 && i === day.vacLabels.length - 1 && ` +${formatDuration(Math.max(0, day.worked - (day.isHalf ? dailyTarget / 2 : dailyTarget)))}`}
+                      </div>
+                    ))
                   : (day.worked > 0 ? formatDuration(day.rawWorked) : '0Sek.')}
               </div>
               {!day.isVac && day.hasMultipleMults && day.rawWorked > 0 && (

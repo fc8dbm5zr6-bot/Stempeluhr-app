@@ -178,7 +178,7 @@ export default function VacationManager({ onClose }) {
                     {start.toLocaleDateString('de-DE', { day: 'numeric', month: 'long' })} bis {end.toLocaleDateString('de-DE', { day: 'numeric', month: 'long' })}
                   </div>
                   <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>
-                    {v.halfDay ? `${wd * 0.5} Arbeitstage (halbe Tage)` : `${wd} Arbeitstage`}
+                    {v.halfDay ? `${String(wd).replace('.', ',')} Arbeitstage (halber Tag)` : `${wd} Arbeitstage`}
                   </div>
                   {v.note && <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>{v.note}</div>}
                 </button>

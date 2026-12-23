@@ -169,7 +169,21 @@ export function getDayAbsence(date, vacations) {
   }
   const total = Object.values(coverage).reduce((a, b) => a + b, 0)
   const main = matches.find(v => v.type !== 'Feiertag') || matches[0]
-  return { type: main.type, halfDay: total < 1 }
+
+  // Anzeige: ganzer Feiertag geht vor (kostet keinen Urlaub), halbe Tage werden einzeln genannt
+  let labels
+  const others = Object.keys(coverage).filter(t => t !== 'Feiertag')
+  if (coverage.Feiertag === 1) labels = ['Feiertag']
+  else if (coverage.Feiertag && others.length > 0) labels = ['½ Feiertag', `½ ${main.type}`]
+  else if (others.length > 1 && others.every(t => coverage[t] === 0.5)) labels = others.slice(0, 2).map(t => `½ ${t}`)
+  else labels = [`${coverage[main.type] === 0.5 ? '½ ' : ''}${main.type}`]
+
+  return { type: main.type, halfDay: total < 1, labels }
+}
+
+export function formatDayCount(days) {
+  if (days === 0) return 'kein Arbeitstag'
+  return `${String(days).replace('.', ',')} ${days === 1 ? 'Tag' : 'Tage'}`
 }
 
 export function getVacationType(date, vacations) {
@@ -182,7 +196,10 @@ export function toDateStr(date) {
 
 export function countAbsenceWorkDays(startDate, endDate, workDays, allVacations, selfId, isHalfDay) {
   if (!startDate || !endDate) return 0
-  if (isHalfDay) return 0.5
+  if (isHalfDay) {
+    const dow = parseISO(startDate).getDay() || 7
+    return workDays.includes(dow) ? 0.5 : 0
+  }
   const feiertage = (allVacations || []).filter(v => v.type === 'Feiertag' && v.id !== selfId)
   let count = 0
   const s = new Date(startDate + 'T12:00:00')

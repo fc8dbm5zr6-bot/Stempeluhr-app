@@ -1,9 +1,10 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
 import { db } from '../db'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { useSettings, useMonthEntries, useVacations } from '../hooks/useTimeEntries'
 import { startOfWeek, addDays, getISOWeek, format } from 'date-fns'
 import {
-  getWeekNumber, getDayAbsence, formatDuration, calculateDailyTarget, getDayEntries,
+  getWeekNumber, getDayAbsence, countAbsenceWorkDays, formatDayCount, formatDuration, calculateDailyTarget, getDayEntries,
   calculateWorkedMinutes, getMonthWeeks, getWorkingDaysInMonth, getWorkingDaysUpToDate, isVacationDay, getVacationType, toDateStr,
 } from '../utils/calculations'
 
@@ -33,6 +34,7 @@ export default function MonthView({ onSelectWeek, onAddAbsence }) {
   const nextMonthEntries = useMonthEntries(month === 11 ? year + 1 : year, month === 11 ? 0 : month + 1)
   const allEntries = [...(prevMonthEntries || []), ...(entries || []), ...(nextMonthEntries || [])]
   const vacations = useVacations(year)
+  const allHolidays = useLiveQuery(() => db.vacations.where('type').equals('Feiertag').toArray(), [], [])
 
   const dailyTarget = settings ? calculateDailyTarget(settings.weeklyHours, settings.workDays) : 480
   const workDays = settings?.workDays || [1, 2, 3, 4, 5]
@@ -268,6 +270,7 @@ export default function MonthView({ onSelectWeek, onAddAbsence }) {
                   <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>
                     {new Date(v.startDate + 'T12:00:00').toLocaleDateString('de-DE')}
                     {v.startDate !== v.endDate && ` – ${new Date(v.endDate + 'T12:00:00').toLocaleDateString('de-DE')}`}
+                    {` · ${formatDayCount(countAbsenceWorkDays(v.startDate, v.endDate, workDays, allHolidays, v.id, v.halfDay))}`}
                   </div>
                 </div>
                 {isFeiertag ? (
