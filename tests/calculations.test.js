@@ -45,6 +45,22 @@ test('Zeitkonto: heutiges Minus zählt erst ab morgen, heutiges Plus sofort', ()
   assert.equal(c.getOvertimeBalance(entries, [], settings, [], '2026-05-04'), 60)
 })
 
+test('Freizeitausgleich senkt das Zeitkonto, sobald der Tag vorbei ist', () => {
+  const entries = [work('2026-05-04', '08:00', '18:00')] // Mo, +2h
+  const fza = (startDate, endDate, halfDay = false) => ({ id: 1, type: 'Freizeitausgleich', startDate, endDate, halfDay })
+  const saldo = (vac, today, extra = []) => c.getOvertimeBalance([...entries, ...extra], vac, settings, [], today)
+  const di = fza('2026-05-05', '2026-05-05')
+  const mi = { id: 2, type: 'Urlaub', startDate: '2026-05-06', endDate: '2026-05-06' }
+  assert.equal(saldo([di, mi], '2026-05-05'), 120) // am Tag selbst noch nicht
+  assert.equal(saldo([di, mi], '2026-05-06'), 120 - 480)
+  // Halber Tag, dazu 4h gearbeitet
+  assert.equal(saldo([fza('2026-05-05', '2026-05-05', true), mi], '2026-05-06', [work('2026-05-05', '08:00', '12:00')]), 120 - 240)
+  // Feiertag und Wochenende kosten nichts: Do 14.05. Feiertag, Fr Ausgleich
+  const later = [work('2026-05-13', '08:00', '16:00')]
+  const ft = { id: 3, type: 'Feiertag', startDate: '2026-05-14', endDate: '2026-05-14' }
+  assert.equal(c.getOvertimeBalance(later, [fza('2026-05-14', '2026-05-17'), ft], settings, [], '2026-05-17'), -480)
+})
+
 test('Halber freier Tag mit 4h Arbeit ist ausgeglichen', () => {
   const vac = [{ id: 1, type: 'Feiertag', startDate: '2026-12-24', endDate: '2026-12-24', halfDay: true }]
   assert.deepEqual(c.getDayBalance('2026-12-24', 240, vac, settings.workDays, 480), { target: 240, balance: 0 })

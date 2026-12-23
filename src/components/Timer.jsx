@@ -85,11 +85,12 @@ export default function Timer({ onShowDay, onShowVacations, onAddAbsence, onShow
     .reduce((sum, v) => sum + countAbsenceWorkDaysInYear(v, currentYear, workDays, allVacations), 0)
   const remainingVacationDays = vacationDaysTotal - usedVacationDays
   const plannedFzaMinutes = (allVacations || [])
-    .filter(v => v.type === 'Freizeitausgleich' && v.startDate > today)
+    .filter(v => v.type === 'Freizeitausgleich' && v.endDate >= today)
     .reduce((sum, v) => {
+      // Nur ab heute: vergangene Tage sind schon im Zeitkonto abgezogen.
       // Tageweise, weil sich das Soll durch Teilzeit ändern kann; Feiertage kosten nichts
       let mins = 0
-      for (let d = new Date(v.startDate + 'T12:00:00'); toDateStr(d) <= v.endDate; d.setDate(d.getDate() + 1)) {
+      for (let d = new Date((v.startDate > today ? v.startDate : today) + 'T12:00:00'); toDateStr(d) <= v.endDate; d.setDate(d.getDate() + 1)) {
         const ds = toDateStr(d)
         mins += countAbsenceWorkDays(ds, ds, workDays, allVacations, v.id, v.halfDay) * getDailyTargetForDate(ds, settings)
       }

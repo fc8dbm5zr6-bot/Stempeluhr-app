@@ -203,6 +203,8 @@ export function getMonthlyBalances(entries, vacations, settings, todayStr) {
   const first = Object.keys(byDate).sort()[0]
   if (!first) return []
   const workDays = settings?.workDays || [1, 2, 3, 4, 5]
+  // Freizeitausgleich wird mit Überstunden bezahlt: Das Soll bleibt bestehen und senkt so das Konto
+  const paidAbsences = (vacations || []).filter(v => v.type !== 'Freizeitausgleich')
   const months = []
   for (let d = parseISO(first); toDateStr(d) <= todayStr; d = addDays(d, 1)) {
     const dateStr = toDateStr(d)
@@ -212,7 +214,7 @@ export function getMonthlyBalances(entries, vacations, settings, todayStr) {
       months.push(m)
     }
     const worked = calculateWorkedMinutes(byDate[dateStr])
-    const { target, balance } = getDayBalance(dateStr, worked, vacations, workDays, getDailyTargetForDate(d, settings))
+    const { target, balance } = getDayBalance(dateStr, worked, paidAbsences, workDays, getDailyTargetForDate(d, settings))
     // Der heutige Tag zählt erst mit, wenn er vorbei oder im Plus ist
     if (dateStr === todayStr && balance < 0) continue
     m.workedMin += worked
