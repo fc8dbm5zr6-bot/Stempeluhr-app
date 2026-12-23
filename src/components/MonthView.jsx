@@ -1,11 +1,11 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
 import { db } from '../db'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useSettings, useMonthEntries, useVacations } from '../hooks/useTimeEntries'
+import { useSettings, useMonthEntries } from '../hooks/useTimeEntries'
 import { startOfWeek, addDays, getISOWeek, format } from 'date-fns'
 import {
-  getWeekNumber, getDayAbsence, countAbsenceWorkDays, formatDayCount, formatDuration, calculateDailyTarget, getDayEntries,
-  calculateWorkedMinutes, getMonthWeeks, getWorkingDaysInMonth, getWorkingDaysUpToDate, isVacationDay, getVacationType, toDateStr,
+  getWeekNumber, getDayAbsence, getDayBalance, countAbsenceWorkDays, formatDayCount, formatDuration, calculateDailyTarget, getDayEntries,
+  calculateWorkedMinutes, getMonthWeeks, getVacationType, toDateStr,
 } from '../utils/calculations'
 
 const MONTH_NAMES = [
@@ -33,8 +33,8 @@ export default function MonthView({ onSelectWeek, onAddAbsence }) {
   const prevMonthEntries = useMonthEntries(month === 0 ? year - 1 : year, month === 0 ? 11 : month - 1)
   const nextMonthEntries = useMonthEntries(month === 11 ? year + 1 : year, month === 11 ? 0 : month + 1)
   const allEntries = [...(prevMonthEntries || []), ...(entries || []), ...(nextMonthEntries || [])]
-  const vacations = useVacations(year)
-  const allHolidays = useLiveQuery(() => db.vacations.where('type').equals('Feiertag').toArray(), [], [])
+  // Alle Jahre laden, damit Abwesenheiten über den Jahreswechsel mitzählen
+  const vacations = useLiveQuery(() => db.vacations.orderBy('startDate').toArray(), [], [])
 
   const dailyTarget = settings ? calculateDailyTarget(settings.weeklyHours, settings.workDays) : 480
   const workDays = settings?.workDays || [1, 2, 3, 4, 5]
@@ -84,31 +84,30 @@ export default function MonthView({ onSelectWeek, onAddAbsence }) {
     return { weekNum, workedH, vacH, sickH, totalH, monday }
   })
 
-  const totalWorkingDays = getWorkingDaysInMonth(year, month, workDays)
-  const totalSoll = totalWorkingDays * dailyTarget
-
-  const today = new Date()
-  const isCurrentMonth = today.getFullYear() === year && today.getMonth() === month
-  const workingDaysSoFar = isCurrentMonth
-    ? getWorkingDaysUpToDate(year, month, today.getDate(), workDays)
-    : totalWorkingDays
-  const sollBisJetzt = workingDaysSoFar * dailyTarget
-
   const daysInMonth = new Date(year, month + 1, 0).getDate()
+  const isCurrentMonth = todayStr.startsWith(`${year}-${String(month + 1).padStart(2, '0')}`)
   let totalWorked = 0
-  let liveExtra = 0
+  let totalSoll = 0
+  let sollBisJetzt = 0
+  let diffTotal = 0
+  let diffSoFar = 0
   for (let d = 1; d <= daysInMonth; d++) {
     const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
     const dayEntries = getDayEntries(entries || [], dateStr)
-    totalWorked += calculateWorkedMinutes(dayEntries)
+    let worked = calculateWorkedMinutes(dayEntries)
     if (dateStr === todayStr) {
       const openEntry = dayEntries.find(e => !e.endTime && e.type === 'work')
-      if (openEntry) liveExtra = (now - new Date(openEntry.startTime).getTime()) / 60000
+      if (openEntry) worked += (now - new Date(openEntry.startTime).getTime()) / 60000
+    }
+    const { target, balance } = getDayBalance(dateStr, worked, vacations, workDays, dailyTarget)
+    totalWorked += worked
+    totalSoll += target
+    diffTotal += balance
+    if (!isCurrentMonth || dateStr <= todayStr) {
+      sollBisJetzt += target
+      diffSoFar += balance
     }
   }
-  totalWorked += liveExtra
-  const diffSoFar = totalWorked - sollBisJetzt
-  const diffTotal = totalWorked - totalSoll
 
   const monthVacations = (vacations || []).filter(v => {
     const vs = new Date(v.startDate)
@@ -270,7 +269,7 @@ export default function MonthView({ onSelectWeek, onAddAbsence }) {
                   <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>
                     {new Date(v.startDate + 'T12:00:00').toLocaleDateString('de-DE')}
                     {v.startDate !== v.endDate && ` – ${new Date(v.endDate + 'T12:00:00').toLocaleDateString('de-DE')}`}
-                    {` · ${formatDayCount(countAbsenceWorkDays(v.startDate, v.endDate, workDays, allHolidays, v.id, v.halfDay))}`}
+                    {` · ${formatDayCount(countAbsenceWorkDays(v.startDate, v.endDate, workDays, vacations, v.id, v.halfDay))}`}
                   </div>
                 </div>
                 {isFeiertag ? (

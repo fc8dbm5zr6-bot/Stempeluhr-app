@@ -181,6 +181,19 @@ export function getDayAbsence(date, vacations) {
   return { type: main.type, halfDay: total < 1, labels }
 }
 
+// Soll und Saldo eines Tages. Abwesenheiten senken das Soll (halbe Tage zur Hälfte).
+// Urlaub/Feiertag mit Arbeit: nur Zeit über dem Tagessoll ist Plus. Krankheit: nie Plus.
+export function getDayBalance(date, workedMin, vacations, workDays, dailyTarget) {
+  const d = typeof date === 'string' ? parseISO(date) : date
+  const base = workDays.includes(d.getDay() || 7) ? dailyTarget : 0
+  const absence = getDayAbsence(date, vacations)
+  if (!absence) return { target: base, balance: workedMin - base }
+  const target = absence.halfDay ? base / 2 : 0
+  if (absence.type === 'Krankheit') return { target, balance: Math.min(0, workedMin - target) }
+  if (absence.halfDay) return { target, balance: workedMin - target }
+  return { target, balance: Math.max(0, workedMin - base) }
+}
+
 export function formatDayCount(days) {
   if (days === 0) return 'kein Arbeitstag'
   return `${String(days).replace('.', ',')} ${days === 1 ? 'Tag' : 'Tage'}`
