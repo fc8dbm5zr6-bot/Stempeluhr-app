@@ -1,11 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { db } from '../db'
-import { todayStr } from '../utils/calculations'
+import { todayStr, isForgottenEntry } from '../utils/calculations'
 import { useLiveQuery } from 'dexie-react-hooks'
-
-// Ein offener Eintrag vom Vortag läuft so lange weiter (Nachtschicht).
-// Danach gilt er als vergessen und muss nachgetragen werden.
-const MAX_SHIFT_MS = 16 * 3600000
 
 export function useTimer() {
   const [now, setNow] = useState(() => Date.now())
@@ -18,9 +14,7 @@ export function useTimer() {
     []
   )
 
-  const isActive = e => e.date === today || now - new Date(e.startTime).getTime() < MAX_SHIFT_MS
-  const openEntry = openEntries.find(e => e.date === today) || openEntries.find(isActive) || null
-  const forgottenEntries = openEntries.filter(e => !isActive(e))
+  const openEntry = openEntries.find(e => e.date === today) || openEntries.find(e => !isForgottenEntry(e, now)) || null
 
   // Über Mitternacht bleibt der Tag angezeigt, an dem der laufende Eintrag begonnen hat
   const activeDate = openEntry?.date || today
@@ -77,5 +71,5 @@ export function useTimer() {
   const resume = useCallback(() => switchTo('work'), [switchTo])
   const stop = useCallback(() => switchTo(null), [switchTo])
 
-  return { status, elapsed, now, openEntry, forgottenEntries, todayEntries, start, pause, resume, stop, today }
+  return { status, elapsed, now, openEntry, todayEntries, start, pause, resume, stop, today }
 }

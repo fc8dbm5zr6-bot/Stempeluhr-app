@@ -337,6 +337,15 @@ export function todayStr() {
   return format(new Date(), 'yyyy-MM-dd')
 }
 
+// Ein offener Eintrag vom Vortag läuft so lange weiter (Nachtschicht).
+// Danach gilt er als vergessen und kann in der Tagesansicht nachgetragen werden.
+const MAX_SHIFT_MS = 16 * 3600000
+
+export function isForgottenEntry(entry, now) {
+  return !entry.endTime && !!entry.startTime && entry.date < toDateStr(new Date(now))
+    && now - new Date(entry.startTime).getTime() >= MAX_SHIFT_MS
+}
+
 export function getRequiredPause(workedMinutes) {
   if (workedMinutes <= 360) return 0
   if (workedMinutes <= 540) return 30

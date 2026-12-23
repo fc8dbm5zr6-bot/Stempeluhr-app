@@ -19,7 +19,7 @@ function formatElapsed(totalSeconds) {
 }
 
 export default function Timer({ onShowDay, onShowVacations, onAddAbsence, onShowOvertime }) {
-  const { status, elapsed, now, openEntry, forgottenEntries, todayEntries, start, pause, resume, stop } = useTimer()
+  const { status, elapsed, now, openEntry, todayEntries, start, pause, resume, stop } = useTimer()
   const settings = useSettings()
   const [editingEntry, setEditingEntry] = useState(null)
   const currentYear = new Date().getFullYear()
@@ -144,16 +144,6 @@ export default function Timer({ onShowDay, onShowVacations, onAddAbsence, onShow
           {remainingVacationDays}/{vacationDaysTotal}
         </span>
       </button>
-
-      {/* Vergessene Einträge */}
-      {forgottenEntries.map(e => (
-        <button key={e.id} onClick={() => setEditingEntry(e)} style={{
-          width: '100%', background: 'rgba(255, 159, 10, 0.12)', borderRadius: 12, padding: '10px 14px',
-          marginBottom: 12, border: '1px solid var(--orange)', cursor: 'pointer', color: 'var(--text)', textAlign: 'left', fontSize: 13,
-        }}>
-          ⚠ {e.type === 'pause' ? 'Pause' : 'Arbeitszeit'} vom {new Date(e.date + 'T12:00:00').toLocaleDateString('de-DE')} ab {formatTime(e.startTime)} wurde nicht beendet. <span style={{ color: 'var(--orange)', fontWeight: 600 }}>Nachtragen</span>
-        </button>
-      ))}
 
       {/* Timer display */}
       <div style={{ textAlign: 'center', marginTop: 0, marginBottom: 8 }}>
@@ -369,7 +359,6 @@ export default function Timer({ onShowDay, onShowVacations, onAddAbsence, onShow
         <EditEntryModal
           entry={editingEntry}
           date={editingEntry.date}
-          needsEnd={forgottenEntries.some(e => e.id === editingEntry.id)}
           onClose={() => setEditingEntry(null)}
           onDelete={async () => {
             await db.timeEntries.delete(editingEntry.id)

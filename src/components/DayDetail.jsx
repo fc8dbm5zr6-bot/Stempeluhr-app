@@ -2,7 +2,7 @@ import { useState, useRef } from 'react'
 import { useSettings, useTimeEntries, useAllVacations } from '../hooks/useTimeEntries'
 import { db } from '../db'
 import {
-  formatDuration, formatSigned, formatTime, getDailyTargetForDate, getDayBalance, getWorkSummary, isBreakRuleDisabled,
+  formatDuration, formatSigned, formatTime, getDailyTargetForDate, getDayBalance, getWorkSummary, isBreakRuleDisabled, isForgottenEntry,
   calculatePauseMinutes, getWeekdayNameDE, formatDateDE, isVacationDay, getVacationType,
   getRequiredPause, MAX_WORK_MINUTES,
 } from '../utils/calculations'
@@ -55,6 +55,7 @@ export default function DayDetail({ date, onClose }) {
   const dateStr = formatDateDE(viewDate)
 
   const completedEntries = sortedEntries.filter(e => e.startTime && e.endTime)
+  const forgottenEntries = sortedEntries.filter(e => isForgottenEntry(e, Date.now()))
   let timelineStart = null
   let timelineEnd = null
   if (completedEntries.length > 0) {
@@ -304,6 +305,19 @@ export default function DayDetail({ date, onClose }) {
               </div>
             )
           })}
+          {/* Nie beendete Einträge: zählen nicht mit, bis eine Endzeit eingetragen ist */}
+          {forgottenEntries.map(entry => (
+            <button key={entry.id} onClick={() => setEditEntry(entry)} style={{
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%',
+              background: 'var(--card)', borderRadius: 12, padding: 16,
+              border: 'none', cursor: 'pointer', color: 'var(--text)', textAlign: 'left',
+            }}>
+              <span style={{ fontSize: 24, fontWeight: 500 }}>{formatTime(entry.startTime)}</span>
+              <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                {entry.type === 'pause' ? 'Pause' : 'Arbeitszeit'} ohne Ende · <span style={{ color: 'var(--orange)' }}>Nachtragen</span>
+              </span>
+            </button>
+          ))}
         </div>
 
       </div>{/* end scroll area */}
@@ -323,6 +337,7 @@ export default function DayDetail({ date, onClose }) {
         <EditEntryModal
           entry={editEntry}
           date={date}
+          needsEnd={forgottenEntries.some(e => e.id === editEntry.id)}
           onClose={() => setEditEntry(null)}
           onDelete={async () => {
             await deleteEntry(editEntry.id)
