@@ -201,7 +201,7 @@ export default function Settings() {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 16, marginBottom: 8 }}>
             <div>
               <div style={{ fontSize: 14 }}>24.12. + 31.12. geschenkt</div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{giftedDays ? 'Halbe Tage frei vom AG' : 'Normale Arbeitstage'}</div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{giftedDays ? 'Ganzer Tag frei, kostet keinen Urlaub' : 'Halber Feiertag, andere Hälfte Urlaub oder Arbeit'}</div>
             </div>
             <button onClick={() => updateSetting('halfDaysGifted', !giftedDays)} style={{
               width: 51, height: 31, borderRadius: 16, border: 'none',

@@ -168,7 +168,7 @@ export default function VacationManager({ onClose }) {
               return (
                 <button
                   key={v.id}
-                  onClick={() => { setEditVac(v); setShowForm(true) }}
+                  onClick={() => { setEditVac(v.gifted ? { ...v, halfDay: true } : v); setShowForm(true) }}
                   style={{
                     width: '100%', padding: '12px 16px', background: 'none',
                     border: 'none', borderBottom: '1px solid var(--divider)',

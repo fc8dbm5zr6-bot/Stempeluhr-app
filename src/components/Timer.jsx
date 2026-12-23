@@ -61,9 +61,11 @@ export default function Timer({ onShowDay, onShowVacations, onAddAbsence, onShow
   const totalDaySeconds = Math.round(grossMin * 60)
   const timerDisplay = formatElapsed(totalDaySeconds)
 
+  // Minutengenau reicht hier und spart die Neuberechnung im Sekundentakt
+  const nowMinute = Math.floor(now / 60000) * 60000
   const overtimeBalance = useMemo(
-    () => getOvertimeBalance(allEntries, allVacations, settings, adjustments, today),
-    [allEntries, allVacations, settings, adjustments, today]
+    () => getOvertimeBalance(allEntries, allVacations, settings, adjustments, today, nowMinute),
+    [allEntries, allVacations, settings, adjustments, today, nowMinute]
   )
 
   const timelineEntries = (todayEntries || []).filter(e => e.startTime && e.endTime)

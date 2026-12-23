@@ -203,10 +203,13 @@ export function getMonthMondays(year, month) {
   return mondays
 }
 
-// Halbe freie Tage am 24.12. und 31.12. gelten nur, wenn der Arbeitgeber sie schenkt (Standard: aus)
-export function filterGiftedDays(vacations, settings) {
-  if (settings?.halfDaysGifted) return vacations
-  return vacations.filter(v => !(v.type === 'Feiertag' && v.halfDay && /-12-(24|31)$/.test(v.startDate)))
+// Der 24.12. und 31.12. sind halbe Feiertage. Schenkt der Arbeitgeber auch die andere Hälfte
+// (Schalter in den Einstellungen, Standard: aus), zählen sie als ganze Feiertage.
+export function applyGiftedDays(vacations, settings) {
+  if (!settings?.halfDaysGifted) return vacations
+  return vacations.map(v => v.type === 'Feiertag' && v.halfDay && /-12-(24|31)$/.test(v.startDate)
+    ? { ...v, halfDay: false, gifted: true }
+    : v)
 }
 
 export function isVacationDay(date, vacations) {
@@ -254,7 +257,8 @@ export function getDayBalance(date, workedMin, vacations, workDays, dailyTarget)
 
 // Soll, Ist und Saldo je Monat vom ersten Eintrag bis einschließlich todayStr.
 // Einzige Quelle für das Zeitkonto (Startseite und Überstundenkonto).
-export function getMonthlyBalances(entries, vacations, settings, todayStr) {
+// now: laufende Einträge zählen bis zu diesem Zeitpunkt mit
+export function getMonthlyBalances(entries, vacations, settings, todayStr, now = null) {
   const byDate = {}
   for (const e of entries || []) {
     if (e.date && e.date <= todayStr) (byDate[e.date] ||= []).push(e)
@@ -272,7 +276,8 @@ export function getMonthlyBalances(entries, vacations, settings, todayStr) {
       m = { year: d.getFullYear(), month: d.getMonth(), workedMin: 0, sollMin: 0, diffMin: 0 }
       months.push(m)
     }
-    const { worked } = getWorkSummary(byDate[dateStr], dateStr, settings)
+    const isLive = now && byDate[dateStr]?.some(e => !e.endTime && !isForgottenEntry(e, now))
+    const { worked } = getWorkSummary(byDate[dateStr], dateStr, settings, isLive ? now : null)
     const { target, balance } = getDayBalance(dateStr, worked, paidAbsences, workDays, getDailyTargetForDate(d, settings))
     // Der heutige Tag zählt erst mit, wenn er vorbei oder im Plus ist
     if (dateStr === todayStr && balance < 0) continue
@@ -283,8 +288,8 @@ export function getMonthlyBalances(entries, vacations, settings, todayStr) {
   return months
 }
 
-export function getOvertimeBalance(entries, vacations, settings, adjustments, todayStr) {
-  return getMonthlyBalances(entries, vacations, settings, todayStr).reduce((s, m) => s + m.diffMin, 0)
+export function getOvertimeBalance(entries, vacations, settings, adjustments, todayStr, now = null) {
+  return getMonthlyBalances(entries, vacations, settings, todayStr, now).reduce((s, m) => s + m.diffMin, 0)
     + (adjustments || []).reduce((s, a) => s + a.hours * 60, 0)
 }
 
@@ -303,11 +308,12 @@ export function toDateStr(date) {
 
 export function countAbsenceWorkDays(startDate, endDate, workDays, allVacations, selfId, isHalfDay) {
   if (!startDate || !endDate) return 0
+  const feiertage = (allVacations || []).filter(v => v.type === 'Feiertag' && v.id !== selfId)
   if (isHalfDay) {
     const dow = parseISO(startDate).getDay() || 7
-    return workDays.includes(dow) ? 0.5 : 0
+    const isHoliday = feiertage.some(f => !f.halfDay && startDate >= f.startDate && startDate <= f.endDate)
+    return workDays.includes(dow) && !isHoliday ? 0.5 : 0
   }
-  const feiertage = (allVacations || []).filter(v => v.type === 'Feiertag' && v.id !== selfId)
   let count = 0
   const s = new Date(startDate + 'T12:00:00')
   const e = new Date(endDate + 'T12:00:00')

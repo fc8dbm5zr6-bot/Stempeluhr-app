@@ -45,6 +45,16 @@ test('Zeitkonto: heutiges Minus zählt erst ab morgen, heutiges Plus sofort', ()
   assert.equal(c.getOvertimeBalance(entries, [], settings, [], '2026-05-04'), 60)
 })
 
+test('Zeitkonto: laufende Zeit zählt mit, sobald das Tagessoll überschritten ist', () => {
+  const d = '2026-05-04'
+  const open = [{ ...work(d, '08:00', '09:00'), endTime: null }]
+  const at = t => c.getOvertimeBalance(open, [], settings, [], t.slice(0, 10), new Date(t).getTime())
+  assert.equal(at('2026-05-04T15:00:00'), 0)
+  assert.equal(at('2026-05-04T17:00:00'), 60)
+  // Nie beendeter Eintrag wächst nicht weiter
+  assert.equal(at('2026-05-05T12:00:00'), -480)
+})
+
 test('Freizeitausgleich senkt das Zeitkonto, sobald der Tag vorbei ist', () => {
   const entries = [work('2026-05-04', '08:00', '18:00')] // Mo, +2h
   const fza = (startDate, endDate, halfDay = false) => ({ id: 1, type: 'Freizeitausgleich', startDate, endDate, halfDay })
@@ -77,15 +87,24 @@ test('Fehlende Mindestpause wird abgezogen, aber nie mehr als nötig', () => {
   assert.equal(c.getWorkSummary([open], d, on, new Date(`${d}T10:00:00`).getTime()).worked, 120)
 })
 
-test('24.12. und 31.12. sind nur halb frei, wenn sie geschenkt sind', () => {
-  const vac = [
-    { type: 'Feiertag', startDate: '2026-12-24', endDate: '2026-12-24', halfDay: true },
-    { type: 'Feiertag', startDate: '2026-12-25', endDate: '2026-12-25', halfDay: false },
-    { type: 'Urlaub', startDate: '2026-12-31', endDate: '2026-12-31', halfDay: true },
-  ]
-  assert.deepEqual(c.filterGiftedDays(vac, {}), vac.slice(1)) // Standard: aus
-  assert.equal(c.filterGiftedDays(vac, { halfDaysGifted: true }).length, 3)
-  assert.deepEqual(c.filterGiftedDays(vac, { halfDaysGifted: false }), vac.slice(1))
+test('24.12. und 31.12.: halber Feiertag, mit Schalter ganz frei', () => {
+  const ft = (id, date, halfDay) => ({ id, type: 'Feiertag', startDate: date, endDate: date, halfDay })
+  for (const day of ['2026-12-24', '2026-12-31']) {
+    for (const halfDay of [false, true]) {
+      const urlaub = { id: 9, type: 'Urlaub', startDate: day, endDate: day, halfDay }
+      const vac = [ft(1, day, true), urlaub]
+      const cost = list => c.countAbsenceWorkDaysInYear(urlaub, 2026, settings.workDays, list)
+      const off = c.applyGiftedDays(vac, {})
+      assert.deepEqual(c.getDayAbsence(day, off).labels, ['½ Feiertag', '½ Urlaub'])
+      assert.equal(cost(off), 0.5)
+      const on = c.applyGiftedDays(vac, { halfDaysGifted: true })
+      assert.deepEqual(c.getDayAbsence(day, on).labels, ['Feiertag'])
+      assert.equal(cost(on), 0)
+    }
+    const only = [ft(1, day, true)]
+    assert.equal(c.getDayBalance(day, 0, c.applyGiftedDays(only, {}), settings.workDays, 480).target, 240)
+    assert.equal(c.getDayBalance(day, 0, c.applyGiftedDays(only, { halfDaysGifted: true }), settings.workDays, 480).target, 0)
+  }
 })
 
 test('Halber freier Tag mit 4h Arbeit ist ausgeglichen', () => {

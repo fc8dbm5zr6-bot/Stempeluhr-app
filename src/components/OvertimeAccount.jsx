@@ -13,7 +13,7 @@ export default function OvertimeAccount({ onClose }) {
   const [adjHours, setAdjHours] = useState('')
   const [adjNote, setAdjNote] = useState('')
 
-  const monthData = getMonthlyBalances(allEntries, allVacations, settings, toDateStr(new Date()))
+  const monthData = getMonthlyBalances(allEntries, allVacations, settings, toDateStr(new Date()), Math.floor(Date.now() / 60000) * 60000)
 
   const totalDiff = monthData.reduce((s, m) => s + m.diffMin, 0)
   const totalAdj = adjustments.reduce((s, a) => s + a.hours * 60, 0)
