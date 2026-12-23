@@ -1,5 +1,5 @@
 import Papa from 'papaparse'
-import { formatTime } from './calculations'
+import { formatTime, toDateStr } from './calculations'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
 
@@ -34,7 +34,9 @@ async function downloadCSV(csvString, filename) {
       await navigator.share({ files: [file], title: filename })
       return
     }
-  } catch {}
+  } catch (e) {
+    if (e?.name === 'AbortError') return // Nutzer hat das Teilen abgebrochen
+  }
 
   // Web: Download link
   const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' })
@@ -48,7 +50,10 @@ async function downloadCSV(csvString, filename) {
   setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url) }, 100)
 }
 
-export function exportAll(entries, vacations, settings) {
+// "|" und "=" sind Trennzeichen in der Einstellungszeile
+const clean = text => String(text).replace(/[|=]/g, ' ')
+
+export function exportAll(entries, vacations, settings, adjustments) {
   const rows = []
 
   if (settings) {
@@ -58,7 +63,7 @@ export function exportAll(entries, vacations, settings) {
       Start: '',
       Ende: '',
       Zuschlag: '',
-      Kommentar: `planName=${settings.planName || 'Mein Job'}|weeklyHours=${settings.weeklyHours}|workDays=${(settings.workDays || []).join(',')}|vacationDaysPerYear=${settings.vacationDaysPerYear || 30}|bundesland=${settings.bundesland || 'NW'}|multipliers=${(settings.multipliers || []).join(',')}|halfDaysGifted=${settings.halfDaysGifted ? '1' : '0'}`,
+      Kommentar: `planName=${clean(settings.planName || 'Mein Job')}|weeklyHours=${settings.weeklyHours}|workDays=${(settings.workDays || []).join(',')}|vacationDaysPerYear=${settings.vacationDaysPerYear || 30}|bundesland=${settings.bundesland || 'NW'}|multipliers=${(settings.multipliers || []).join(',')}|halfDaysGifted=${settings.halfDaysGifted ? '1' : '0'}|vacationOverrides=${Object.entries(settings.vacationOverrides || {}).map(([y, n]) => `${y}:${n}`).join(',')}|mandatoryBreaksEnabled=${settings.mandatoryBreaksEnabled ? '1' : '0'}|restPeriodsEnabled=${settings.restPeriodsEnabled ? '1' : '0'}`,
     })
   }
 
@@ -84,8 +89,16 @@ export function exportAll(entries, vacations, settings) {
     })
   })
 
+  ;(adjustments || []).forEach(a => {
+    rows.push({ Typ: 'Korrektur', Datum: a.date, Start: '', Ende: '', Zuschlag: String(a.hours), Kommentar: a.note || '' })
+  })
+
+  ;(settings?.partTimePeriods || []).forEach(p => {
+    rows.push({ Typ: 'Teilzeit', Datum: p.startDate, Start: '', Ende: p.endDate, Zuschlag: String(p.hours), Kommentar: p.note || '' })
+  })
+
   const csv = Papa.unparse(rows, { delimiter: ';', columns: ['Typ', 'Datum', 'Start', 'Ende', 'Zuschlag', 'Kommentar'] })
-  downloadCSV(csv, `stempeluhr_${new Date().toISOString().slice(0, 10)}.csv`)
+  downloadCSV(csv, `stempeluhr_${toDateStr(new Date())}.csv`)
 }
 
 export function importAll(file) {
@@ -97,6 +110,8 @@ export function importAll(file) {
       complete(results) {
         const entries = []
         const vacations = []
+        const adjustments = []
+        const partTimePeriods = []
         let settings = null
 
         for (const row of results.data) {
@@ -113,7 +128,22 @@ export function importAll(file) {
               if (k === 'bundesland') settings.bundesland = v
               if (k === 'multipliers' && v) settings.multipliers = v.split(',').map(Number).filter(n => n > 0)
               if (k === 'halfDaysGifted') settings.halfDaysGifted = v === '1'
+              if (k === 'mandatoryBreaksEnabled') settings.mandatoryBreaksEnabled = v === '1'
+              if (k === 'restPeriodsEnabled') settings.restPeriodsEnabled = v === '1'
+              if (k === 'vacationOverrides' && v) {
+                settings.vacationOverrides = Object.fromEntries(
+                  v.split(',').map(o => o.split(':')).map(([y, n]) => [y, Number(n)])
+                )
+              }
             })
+            continue
+          }
+
+          if (typ === 'Korrektur' || typ === 'Teilzeit') {
+            const hours = parseFloat(row.Zuschlag)
+            if (!row.Datum || isNaN(hours)) continue
+            if (typ === 'Korrektur') adjustments.push({ date: row.Datum, hours, note: row.Kommentar || '' })
+            else if (row.Ende) partTimePeriods.push({ startDate: row.Datum, endDate: row.Ende, hours, note: row.Kommentar || '' })
             continue
           }
 
@@ -133,7 +163,7 @@ export function importAll(file) {
 
             const startISO = localISO(date, startStr)
             let endISO = localISO(date, endStr)
-            if (startISO && endISO && new Date(endISO) <= new Date(startISO)) {
+            if (startISO && endISO && new Date(endISO) < new Date(startISO)) {
               const [y, mo, day] = date.split('-').map(Number)
               const [h, m] = endStr.split(':').map(Number)
               const nextDay = new Date(y, mo - 1, day + 1, h, m, 0, 0)
@@ -165,9 +195,52 @@ export function importAll(file) {
           }
         }
 
-        resolve({ entries, vacations, settings })
+        resolve({ entries, vacations, settings, adjustments, partTimePeriods })
       },
       error: reject,
     })
+  })
+}
+
+const entryKey = e => [e.type, e.date, e.startTime ? formatTime(e.startTime) : '', e.endTime ? formatTime(e.endTime) : ''].join('_')
+const vacationKey = v => [v.type, v.startDate, v.endDate, v.type !== 'Feiertag' && v.halfDay ? 'halb' : ''].join('_')
+const adjustmentKey = a => [a.date, a.hours, a.note || ''].join('_')
+const partTimeKey = p => [p.startDate, p.endDate, p.hours].join('_')
+
+function withoutExisting(rows, existing, key) {
+  const known = new Set(existing.map(key))
+  return rows.filter(r => !known.has(key(r)))
+}
+
+// Schreibt importierte Daten in die DB. Bereits vorhandene Einträge werden übersprungen,
+// damit ein Backup auch mehrfach eingespielt werden kann.
+export async function saveImport(db, data) {
+  return db.transaction('rw', db.timeEntries, db.vacations, db.overtimeAdjustments, db.settings, async () => {
+    const entries = withoutExisting(data.entries, await db.timeEntries.toArray(), entryKey)
+    const vacations = withoutExisting(data.vacations, await db.vacations.toArray(), vacationKey)
+    const adjustments = withoutExisting(data.adjustments, await db.overtimeAdjustments.toArray(), adjustmentKey)
+    await db.timeEntries.bulkAdd(entries)
+    await db.vacations.bulkAdd(vacations)
+    await db.overtimeAdjustments.bulkAdd(adjustments)
+
+    const current = await db.settings.toCollection().first()
+    let partTimePeriods = []
+    if (current) {
+      const existing = current.partTimePeriods || []
+      partTimePeriods = withoutExisting(data.partTimePeriods, existing, partTimeKey)
+      const updates = { ...data.settings }
+      if (updates.vacationOverrides) updates.vacationOverrides = { ...current.vacationOverrides, ...updates.vacationOverrides }
+      if (partTimePeriods.length > 0) {
+        updates.partTimePeriods = [...existing, ...partTimePeriods.map((p, i) => ({ ...p, id: Date.now() + i }))]
+      }
+      if (Object.keys(updates).length > 0) await db.settings.update(current.id, updates)
+    }
+
+    const found = data.entries.length + data.vacations.length + data.adjustments.length + data.partTimePeriods.length
+    const added = entries.length + vacations.length + adjustments.length + partTimePeriods.length
+    return {
+      entries: entries.length, vacations: vacations.length, adjustments: adjustments.length,
+      partTimePeriods: partTimePeriods.length, skipped: found - added,
+    }
   })
 }

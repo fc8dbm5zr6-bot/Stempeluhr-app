@@ -1,18 +1,15 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
-import { useSettings, useWeekEntries, useVacations } from '../hooks/useTimeEntries'
+import { useSettings, useWeekEntries, useAllVacations } from '../hooks/useTimeEntries'
 import {
-  getWeekNumber, getDayAbsence, formatDuration, calculateDailyTarget, getDayEntries,
+  getWeekNumber, getDayAbsence, getDayBalance, formatDuration, formatSigned, getDailyTargetForDate, calculateLiveMinutes, getDayEntries,
   calculateWorkedMinutes, calculateRawWorkedMinutes, calculatePauseMinutes, getWeekDates, formatDateDE, getWeekdayNameDE, isVacationDay, getVacationType, toDateStr, MIN_REST_HOURS,
 } from '../utils/calculations'
-
-let ringIdCounter = 0
 
 function PercentRing({ percent, size = 44, strokeWidth = 4, color }) {
   const radius = (size - strokeWidth) / 2
   const circumference = 2 * Math.PI * radius
   const clamped = Math.min(Math.max(percent, 0), 200)
   const offset = circumference - (Math.min(clamped, 100) / 100) * circumference
-  const id = useMemo(() => `ring-${++ringIdCounter}`, [])
 
   if (color) {
     return (
@@ -44,6 +41,8 @@ function PercentRing({ percent, size = 44, strokeWidth = 4, color }) {
 
 export default function WeekView({ onSelectDay, initialDate }) {
   const [weekOffset, setWeekOffset] = useState(0)
+  // Aus der Monatsansicht geöffnete Woche; "Heute" löst sich davon
+  const [anchorDate, setAnchorDate] = useState(initialDate)
   const [slideDir, setSlideDir] = useState(null)
   const [isTransitioning, setIsTransitioning] = useState(false)
   const [now, setNow] = useState(Date.now())
@@ -51,24 +50,18 @@ export default function WeekView({ onSelectDay, initialDate }) {
   const settings = useSettings()
 
   const baseDate = useMemo(() => {
-    if (initialDate && weekOffset === 0) return new Date(initialDate)
-    const d = initialDate ? new Date(initialDate) : new Date()
+    const d = anchorDate ? new Date(anchorDate) : new Date()
     d.setDate(d.getDate() + weekOffset * 7)
     return d
-  }, [weekOffset, initialDate])
+  }, [weekOffset, anchorDate])
 
   const weekDates = useMemo(() => getWeekDates(baseDate), [baseDate])
   const weekNum = getWeekNumber(baseDate)
   const year = baseDate.getFullYear()
 
   const entries = useWeekEntries(baseDate)
-  const startYear = weekDates[0].getFullYear()
-  const endYear = weekDates[6].getFullYear()
-  const vacationsA = useVacations(startYear)
-  const vacationsB = useVacations(endYear)
-  const vacations = startYear === endYear ? vacationsA : [...(vacationsA || []), ...(vacationsB || [])]
+  const vacations = useAllVacations()
 
-  const dailyTarget = settings ? calculateDailyTarget(settings.weeklyHours, settings.workDays) : 8
   const workDays = settings?.workDays || [1, 2, 3, 4, 5]
 
   useEffect(() => {
@@ -83,7 +76,8 @@ export default function WeekView({ onSelectDay, initialDate }) {
     const dayEntries = getDayEntries(entries || [], dateStr)
     const openEntry = dateStr === todayStr ? dayEntries.find(e => !e.endTime && e.type === 'work') : null
     const liveExtra = openEntry ? (now - new Date(openEntry.startTime).getTime()) / 60000 : 0
-    const workedWithMultiplier = calculateWorkedMinutes(dayEntries) + liveExtra
+    const workedWithMultiplier = calculateWorkedMinutes(dayEntries) + calculateLiveMinutes(openEntry, now)
+    const dailyTarget = getDailyTargetForDate(date, settings)
     const rawWorked = calculateRawWorkedMinutes(dayEntries) + liveExtra
 
     const multiplierBreakdown = {}
@@ -107,8 +101,7 @@ export default function WeekView({ onSelectDay, initialDate }) {
     const vacType = getVacationType(date, vacations || [])
     const vacEntry = getDayAbsence(date, vacations)
     const isHalf = vacEntry?.halfDay || false
-    const target = (isWork && !isVac) ? dailyTarget : (isWork && isVac && isHalf ? dailyTarget / 2 : 0)
-    const diff = isVac ? Math.max(0, workedWithMultiplier - (isWork ? dailyTarget : 0)) : (isWork ? workedWithMultiplier - dailyTarget : workedWithMultiplier)
+    const { target, balance: diff } = getDayBalance(date, workedWithMultiplier, vacations, workDays, dailyTarget)
     const percent = isVac ? 100 : (dailyTarget > 0 ? Math.round((workedWithMultiplier / dailyTarget) * 100) : (workedWithMultiplier > 0 ? 100 : 0))
     const isPast = date < new Date(new Date().setHours(0, 0, 0, 0))
     const isMissing = !isTransitioning && isWork && isPast && !isVac && rawWorked === 0 && dayEntries.length === 0
@@ -118,13 +111,11 @@ export default function WeekView({ onSelectDay, initialDate }) {
     return { date, dateStr, worked: workedWithMultiplier, rawWorked, target, diff, percent, isWork, isVac, vacType, vacLabels: vacEntry?.labels || [], isHalf, dayOfWeek, isMissing, pauseMin, lastEnd, firstStart, multiplierBreakdown, hasMultipleMults }
   })
 
-  const totalWorked = days.reduce((s, d) => s + (d.isVac ? 0 : d.worked), 0)
+  const totalWorked = days.reduce((s, d) => s + (d.isVac && !d.isHalf ? 0 : d.worked), 0)
   const totalTarget = days.reduce((s, d) => s + d.target, 0)
-  const totalVacBonus = days.reduce((s, d) => s + (d.isVac ? d.diff : 0), 0)
-  const totalDiff = totalWorked - totalTarget + totalVacBonus
+  const totalDiff = days.reduce((s, d) => s + d.diff, 0)
   const totalPercent = totalTarget > 0 ? Math.round((totalWorked / totalTarget) * 100) : 0
 
-  const diffSign = totalDiff >= 0 ? '+' : ''
   const diffColor = totalDiff >= 0 ? 'var(--green)' : 'var(--red)'
 
   const handleTouchStart = (e) => { touchStart.current = e.touches[0].clientX }
@@ -165,14 +156,14 @@ export default function WeekView({ onSelectDay, initialDate }) {
         </div>
         <div style={{ textAlign: 'right' }}>
           <div style={{ fontSize: 16, fontWeight: 600 }}>{formatDuration(totalWorked)}</div>
-          <div style={{ fontSize: 14, color: diffColor }}>{diffSign}{formatDuration(Math.abs(totalDiff))}</div>
+          <div style={{ fontSize: 14, color: diffColor }}>{formatSigned(totalDiff)}</div>
         </div>
       </div>
 
       {/* Navigation */}
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}>
         <button onClick={() => setWeekOffset(w => w - 1)} style={navBtnStyle}>←</button>
-        <button onClick={() => setWeekOffset(0)} style={{ ...navBtnStyle, fontSize: 12, padding: '6px 16px' }}>Heute</button>
+        <button onClick={() => { setAnchorDate(null); setWeekOffset(0) }} style={{ ...navBtnStyle, fontSize: 12, padding: '6px 16px' }}>Heute</button>
         <button onClick={() => setWeekOffset(w => w + 1)} style={navBtnStyle}>→</button>
       </div>
 
@@ -208,7 +199,7 @@ export default function WeekView({ onSelectDay, initialDate }) {
                   ? day.vacLabels.map((label, i) => (
                       <div key={label}>
                         {label}
-                        {day.rawWorked > 0 && i === day.vacLabels.length - 1 && ` +${formatDuration(Math.max(0, day.worked - (day.isHalf ? dailyTarget / 2 : dailyTarget)))}`}
+                        {day.rawWorked > 0 && i === day.vacLabels.length - 1 && ` +${formatDuration(Math.max(0, day.diff))}`}
                       </div>
                     ))
                   : (day.worked > 0 ? formatDuration(day.rawWorked) : '0Sek.')}
@@ -233,7 +224,7 @@ export default function WeekView({ onSelectDay, initialDate }) {
                   fontSize: 12,
                   color: day.diff >= 0 ? 'var(--green)' : 'var(--red)',
                 }}>
-                  {day.diff >= 0 ? '+' : ''}{formatDuration(Math.abs(day.diff))}
+                  {formatSigned(day.diff)}
                 </div>
               )}
               {day.pauseMin > 0 && (settings?.mandatoryBreaksEnabled || settings?.restPeriodsEnabled) && (

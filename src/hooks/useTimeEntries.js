@@ -37,15 +37,15 @@ export function useSettings() {
   return useLiveQuery(() => db.settings.toCollection().first(), [], null)
 }
 
+// Alle Abwesenheiten, die das Jahr berühren (auch über den Jahreswechsel)
 export function useVacations(year) {
   return useLiveQuery(
     () => {
       if (!year) return []
-      const start = `${year}-01-01`
-      const end = `${year}-12-31`
       return db.vacations
         .where('startDate')
-        .between(start, end, true, true)
+        .belowOrEqual(`${year}-12-31`)
+        .filter(v => v.endDate >= `${year}-01-01`)
         .toArray()
     },
     [year],

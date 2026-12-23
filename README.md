@@ -49,7 +49,7 @@ open ios/App/App.xcodeproj
 
 ## Tech-Stack
 
-- React 18 + Vite
+- React 19 + Vite
 - Capacitor (native iOS-App)
 - Dexie.js (IndexedDB)
 - date-fns

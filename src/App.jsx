@@ -111,7 +111,7 @@ export default function App() {
                 const entries = await db.timeEntries.toArray()
                 const vacations = await db.vacations.toArray()
                 const settings = await db.settings.toCollection().first()
-                exportAll(entries, vacations, settings)
+                exportAll(entries, vacations, settings, await db.overtimeAdjustments.toArray())
                 try { localStorage.setItem('lastBackupReminder', `${new Date().getFullYear()}-${new Date().getMonth()}`) } catch {}
                 setShowBackupReminder(false)
               }} style={{
@@ -143,6 +143,7 @@ function QuickAbsenceForm({ onSave, onCancel }) {
   const [endDate, setEndDate] = useState(today)
   const [note, setNote] = useState('')
   const [halfDay, setHalfDay] = useState(false)
+  const isMultiDay = endDate > startDate
 
   return (
     <div style={{
@@ -169,14 +170,14 @@ function QuickAbsenceForm({ onSave, onCancel }) {
         <input type="date" value={startDate} onChange={e => { setStartDate(e.target.value); if (e.target.value > endDate) setEndDate(e.target.value) }} style={qfInput} />
 
         <label style={{ ...qfLabel, marginTop: 12 }}>Bis</label>
-        <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} style={qfInput} />
+        <input type="date" value={endDate} min={startDate} onChange={e => setEndDate(e.target.value)} style={qfInput} />
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, marginBottom: 12 }}>
           <span style={{ fontSize: 14, color: 'var(--text)' }}>Halber Tag</span>
-          <button onClick={() => setHalfDay(!halfDay)} style={{
+          <button onClick={() => { if (!isMultiDay) setHalfDay(!halfDay) }} style={{
             width: 51, height: 31, borderRadius: 16, border: 'none',
             background: halfDay ? 'var(--blue)' : 'var(--text-muted)',
-            position: 'relative', cursor: 'pointer',
+            position: 'relative', cursor: isMultiDay ? 'default' : 'pointer', opacity: isMultiDay ? 0.4 : 1,
           }}>
             <div style={{ width: 27, height: 27, borderRadius: 14, background: '#fff', position: 'absolute', top: 2, left: halfDay ? 22 : 2, transition: 'left 0.3s' }} />
           </button>
@@ -190,7 +191,11 @@ function QuickAbsenceForm({ onSave, onCancel }) {
             flex: 1, padding: '14px 0', borderRadius: 10, border: '1px solid var(--divider)',
             background: 'transparent', color: 'var(--text)', fontSize: 15, cursor: 'pointer',
           }}>Abbrechen</button>
-          <button onClick={() => onSave({ type, startDate, endDate, note, halfDay })} style={{
+          <button onClick={() => {
+            if (!startDate) return
+            const end = endDate >= startDate ? endDate : startDate
+            onSave({ type, startDate, endDate: end, note, halfDay: halfDay && end === startDate })
+          }} style={{
             flex: 1, padding: '14px 0', borderRadius: 10, border: 'none',
             background: 'var(--green)', color: '#000', fontSize: 15, fontWeight: 600, cursor: 'pointer',
           }}>Speichern</button>

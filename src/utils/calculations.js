@@ -1,5 +1,4 @@
-import { format, getISOWeek, startOfWeek, addDays, getDaysInMonth, getDay, parseISO } from 'date-fns'
-import { de } from 'date-fns/locale'
+import { format, getISOWeek, startOfWeek, addDays, getDaysInMonth, parseISO } from 'date-fns'
 
 const WEEKDAY_NAMES = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag']
 const WEEKDAY_SHORT = ['So.', 'Mo.', 'Di.', 'Mi.', 'Do.', 'Fr.', 'Sa.']
@@ -10,15 +9,20 @@ export function getWeekNumber(date) {
 
 export function formatDuration(minutes) {
   if (minutes == null || isNaN(minutes)) return '0Sek.'
-  const neg = minutes < 0
-  const abs = Math.abs(minutes)
-  const h = Math.floor(abs / 60)
-  const m = Math.floor(abs % 60)
-  const s = Math.round((abs - Math.floor(abs)) * 60)
-  const prefix = neg ? '-' : ''
+  // Erst auf Sekunden runden, sonst wird aus 7:59:59,9 "7Std. 59Min." bzw. "0Min. 60Sek."
+  const totalSec = Math.round(Math.abs(minutes) * 60)
+  const h = Math.floor(totalSec / 3600)
+  const m = Math.floor((totalSec % 3600) / 60)
+  const s = totalSec % 60
+  const prefix = minutes < 0 && totalSec > 0 ? '-' : ''
   if (h === 0 && m === 0) return `${prefix}${s}Sek.`
   if (h === 0) return `${prefix}${m}Min. ${s}Sek.`
   return `${prefix}${h}Std. ${m}Min.`
+}
+
+// Wie formatDuration, aber mit "+" für positive Werte
+export function formatSigned(minutes) {
+  return `${minutes >= 0 ? '+' : ''}${formatDuration(minutes)}`
 }
 
 export function formatDurationShort(minutes) {
@@ -67,32 +71,22 @@ export function calculateDailyTarget(weeklyHours, workDays) {
   return (weeklyHours / workDays.length) * 60
 }
 
-export function getDailyTargetForDate(date, weeklyHours, workDays, partTimePeriods) {
-  if (!workDays || workDays.length === 0) return 0
-  if (!partTimePeriods || partTimePeriods.length === 0) return (weeklyHours / workDays.length) * 60
-  const d = typeof date === 'string' ? parseISO(date) : date
-  const kw = getISOWeek(d)
-  const yr = d.getFullYear()
-  const period = partTimePeriods.find(p => p.year === yr && kw >= p.startKW && kw <= p.endKW)
-  const hours = period ? period.hours : weeklyHours
-  return (hours / workDays.length) * 60
+// Tagessoll unter Berücksichtigung von Teilzeit-Zeiträumen.
+// Bei Überschneidungen gilt der kürzeste (= speziellste) Zeitraum.
+export function getDailyTargetForDate(date, settings) {
+  if (!settings) return 480
+  const dateStr = toDateStr(date)
+  const days = p => (parseISO(p.endDate) - parseISO(p.startDate)) / 86400000
+  const period = (settings.partTimePeriods || [])
+    .filter(p => p.startDate && p.endDate && dateStr >= p.startDate && dateStr <= p.endDate)
+    .sort((a, b) => days(a) - days(b))[0]
+  return calculateDailyTarget(period ? period.hours : settings.weeklyHours, settings.workDays)
 }
 
 export function getWorkingDaysInMonth(year, month, workDays) {
   const days = getDaysInMonth(new Date(year, month))
   let count = 0
   for (let d = 1; d <= days; d++) {
-    const date = new Date(year, month, d)
-    const dow = date.getDay()
-    const isoDow = dow === 0 ? 7 : dow
-    if (workDays.includes(isoDow)) count++
-  }
-  return count
-}
-
-export function getWorkingDaysUpToDate(year, month, day, workDays) {
-  let count = 0
-  for (let d = 1; d <= day; d++) {
     const date = new Date(year, month, d)
     const dow = date.getDay()
     const isoDow = dow === 0 ? 7 : dow
@@ -115,6 +109,12 @@ export function calculateWorkedMinutes(entries) {
       const multiplier = e.multiplier || 1
       return sum + raw * multiplier
     }, 0)
+}
+
+// Bisherige Minuten eines laufenden Arbeitseintrags (mit Zuschlag)
+export function calculateLiveMinutes(openEntry, now) {
+  if (!openEntry || openEntry.type !== 'work' || !openEntry.startTime) return 0
+  return Math.max(0, (now - new Date(openEntry.startTime).getTime()) / 60000) * (openEntry.multiplier || 1)
 }
 
 export function calculateRawWorkedMinutes(entries) {
@@ -142,13 +142,12 @@ export function getWeekDates(date) {
   return Array.from({ length: 7 }, (_, i) => addDays(monday, i))
 }
 
-export function getMonthWeeks(year, month) {
-  const weeks = new Set()
-  const days = getDaysInMonth(new Date(year, month))
-  for (let d = 1; d <= days; d++) {
-    weeks.add(getISOWeek(new Date(year, month, d)))
-  }
-  return [...weeks]
+// Montage aller Wochen, die den Monat berühren (auch über den Jahreswechsel korrekt)
+export function getMonthMondays(year, month) {
+  const last = new Date(year, month + 1, 0)
+  const mondays = []
+  for (let d = startOfWeek(new Date(year, month, 1), { weekStartsOn: 1 }); d <= last; d = addDays(d, 7)) mondays.push(d)
+  return mondays
 }
 
 export function isVacationDay(date, vacations) {
@@ -194,6 +193,40 @@ export function getDayBalance(date, workedMin, vacations, workDays, dailyTarget)
   return { target, balance: Math.max(0, workedMin - base) }
 }
 
+// Soll, Ist und Saldo je Monat vom ersten Eintrag bis einschließlich todayStr.
+// Einzige Quelle für das Zeitkonto (Startseite und Überstundenkonto).
+export function getMonthlyBalances(entries, vacations, settings, todayStr) {
+  const byDate = {}
+  for (const e of entries || []) {
+    if (e.date && e.date <= todayStr) (byDate[e.date] ||= []).push(e)
+  }
+  const first = Object.keys(byDate).sort()[0]
+  if (!first) return []
+  const workDays = settings?.workDays || [1, 2, 3, 4, 5]
+  const months = []
+  for (let d = parseISO(first); toDateStr(d) <= todayStr; d = addDays(d, 1)) {
+    const dateStr = toDateStr(d)
+    let m = months[months.length - 1]
+    if (!m || m.month !== d.getMonth()) {
+      m = { year: d.getFullYear(), month: d.getMonth(), workedMin: 0, sollMin: 0, diffMin: 0 }
+      months.push(m)
+    }
+    const worked = calculateWorkedMinutes(byDate[dateStr])
+    const { target, balance } = getDayBalance(dateStr, worked, vacations, workDays, getDailyTargetForDate(d, settings))
+    // Der heutige Tag zählt erst mit, wenn er vorbei oder im Plus ist
+    if (dateStr === todayStr && balance < 0) continue
+    m.workedMin += worked
+    m.sollMin += target
+    m.diffMin += balance
+  }
+  return months
+}
+
+export function getOvertimeBalance(entries, vacations, settings, adjustments, todayStr) {
+  return getMonthlyBalances(entries, vacations, settings, todayStr).reduce((s, m) => s + m.diffMin, 0)
+    + (adjustments || []).reduce((s, a) => s + a.hours * 60, 0)
+}
+
 export function formatDayCount(days) {
   if (days === 0) return 'kein Arbeitstag'
   return `${String(days).replace('.', ',')} ${days === 1 ? 'Tag' : 'Tage'}`
@@ -229,6 +262,14 @@ export function countAbsenceWorkDays(startDate, endDate, workDays, allVacations,
     }
   }
   return count
+}
+
+// Wie countAbsenceWorkDays, zählt aber nur die Tage im angegebenen Jahr
+export function countAbsenceWorkDaysInYear(v, year, workDays, allVacations) {
+  const start = v.startDate > `${year}-01-01` ? v.startDate : `${year}-01-01`
+  const end = v.endDate < `${year}-12-31` ? v.endDate : `${year}-12-31`
+  if (start > end) return 0
+  return countAbsenceWorkDays(start, end, workDays, allVacations, v.id, v.halfDay)
 }
 
 export function todayStr() {

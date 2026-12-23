@@ -1,9 +1,11 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useMemo } from 'react'
 import { useTimer } from '../hooks/useTimer'
 import { useSettings } from '../hooks/useTimeEntries'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db'
-import { formatDuration, formatTime, calculateDailyTarget, calculateWorkedMinutes, calculatePauseMinutes, toDateStr, getVacationType, getDayAbsence, countAbsenceWorkDays, getRequiredPause, MAX_WORK_MINUTES, MIN_REST_HOURS } from '../utils/calculations'
+import { formatDuration, formatSigned, formatTime, getDailyTargetForDate, getDayBalance, getOvertimeBalance, calculateWorkedMinutes, calculateRawWorkedMinutes, calculateLiveMinutes, calculatePauseMinutes, toDateStr, countAbsenceWorkDays, countAbsenceWorkDaysInYear, getRequiredPause, MAX_WORK_MINUTES, MIN_REST_HOURS } from '../utils/calculations'
+import { useVacations, useOvertimeAdjustments } from '../hooks/useTimeEntries'
+import EditEntryModal from './EditEntryModal'
 
 function pad(n) {
   return String(n).padStart(2, '0')
@@ -16,46 +18,33 @@ function formatElapsed(totalSeconds) {
   return `${pad(h)}:${pad(m)}:${pad(s)}`
 }
 
-import EditEntryModal from './EditEntryModal'
-
 export default function Timer({ onShowDay, onShowVacations, onAddAbsence, onShowOvertime }) {
-  const { status, elapsed, todayEntries, start, pause, resume, stop } = useTimer()
+  const { status, elapsed, now, openEntry, forgottenEntries, todayEntries, start, pause, resume, stop } = useTimer()
   const settings = useSettings()
-  const [now, setNow] = useState(Date.now())
   const [editingEntry, setEditingEntry] = useState(null)
   const currentYear = new Date().getFullYear()
   const allEntries = useLiveQuery(() => db.timeEntries.toArray(), [], [])
   const allVacations = useLiveQuery(() => db.vacations.toArray(), [], [])
-  const yearVacations = useLiveQuery(
-    () => db.vacations.where('startDate').between(`${currentYear}-01-01`, `${currentYear}-12-31`, true, true).toArray(),
-    [currentYear], []
-  )
-
-  useEffect(() => {
-    const interval = setInterval(() => setNow(Date.now()), 1000)
-    const onVisible = () => { if (!document.hidden) setNow(Date.now()) }
-    const onFocus = () => setNow(Date.now())
-    document.addEventListener('visibilitychange', onVisible)
-    window.addEventListener('focus', onFocus)
-    return () => {
-      clearInterval(interval)
-      document.removeEventListener('visibilitychange', onVisible)
-      window.removeEventListener('focus', onFocus)
-    }
-  }, [])
+  const yearVacations = useVacations(currentYear)
+  const adjustments = useOvertimeAdjustments()
 
   const workDays = settings?.workDays || [1, 2, 3, 4, 5]
-  const dailyTargetMin = settings ? calculateDailyTarget(settings.weeklyHours, settings.workDays) : 480
+  const today = toDateStr(new Date())
+  // Tag, zu dem die angezeigte Zeit gehört (bei Nachtschicht der Vortag)
+  const activeDate = openEntry?.date || today
+  const fullTargetMin = getDailyTargetForDate(activeDate, settings)
   const overrides = settings?.vacationOverrides || {}
   const vacationDaysTotal = overrides[String(currentYear)] !== undefined
     ? overrides[String(currentYear)]
     : (settings?.vacationDaysPerYear || 30)
 
   const workedMin = calculateWorkedMinutes(todayEntries || [])
-  const currentExtraSec = status === 'running' ? elapsed : 0
-  const totalWorkedMin = workedMin + currentExtraSec / 60
-  const pauseMin = calculatePauseMinutes(todayEntries || [])
-  const diffMin = totalWorkedMin - dailyTargetMin
+  const totalWorkedMin = workedMin + calculateLiveMinutes(openEntry, now)
+  const rawWorkedMin = calculateRawWorkedMinutes(todayEntries || []) + (status === 'running' ? elapsed / 60 : 0)
+  const pauseMin = calculatePauseMinutes(todayEntries || []) + (status === 'paused' ? elapsed / 60 : 0)
+  const { target, balance: diffMin } = getDayBalance(activeDate, totalWorkedMin, allVacations, workDays, fullTargetMin)
+  // An halben freien Tagen zählt das halbe Soll, an ganz freien Tagen bleibt das volle als Orientierung
+  const dailyTargetMin = target || fullTargetMin
   const percent = dailyTargetMin > 0 ? Math.min(Math.round((totalWorkedMin / dailyTargetMin) * 100), 999) : 0
 
   const nowDate = new Date()
@@ -63,48 +52,15 @@ export default function Timer({ onShowDay, onShowVacations, onAddAbsence, onShow
   const finishTime = new Date(nowDate.getTime() + remainingMin * 60000)
   const finishStr = `${pad(finishTime.getHours())}:${pad(finishTime.getMinutes())}`
 
-  const diffSign = diffMin >= 0 ? '+' : ''
   const diffColor = diffMin >= 0 ? 'var(--green)' : 'var(--red)'
 
   const totalDaySeconds = Math.round(totalWorkedMin * 60)
   const timerDisplay = formatElapsed(totalDaySeconds)
 
-  const overtimeBalance = useMemo(() => {
-    if (!allEntries.length) return 0
-    const today = new Date()
-    const todayStr = toDateStr(today)
-    const entryDates = allEntries.filter(e => e.date <= todayStr).map(e => e.date)
-    if (entryDates.length === 0) return 0
-    const firstEntryDate = entryDates.sort()[0]
-    let totalTarget = 0
-    let totalWorked = 0
-    for (let d = new Date(firstEntryDate + 'T12:00:00'); d <= today; d.setDate(d.getDate() + 1)) {
-      const ds = toDateStr(d)
-      const dow = d.getDay() === 0 ? 7 : d.getDay()
-      const vac = getDayAbsence(ds, allVacations)
-      const vacType = vac ? vac.type : null
-      const isHalf = vac ? vac.halfDay : false
-      const dayEntries = allEntries.filter(e => e.date === ds)
-
-      if (vacType === 'Krankheit') {
-        // Sick day: neutral, no target, no worked hours count
-      } else if (vacType) {
-        // Vacation/FZA: half day = half target covered
-        if (workDays.includes(dow)) {
-          if (isHalf) {
-            totalTarget += dailyTargetMin / 2
-          }
-        }
-        totalWorked += calculateWorkedMinutes(dayEntries)
-      } else {
-        if (workDays.includes(dow)) totalTarget += dailyTargetMin
-        totalWorked += calculateWorkedMinutes(dayEntries)
-      }
-    }
-    return totalWorked - totalTarget
-  }, [allEntries, allVacations, workDays, dailyTargetMin])
-
-  const today = toDateStr(new Date())
+  const overtimeBalance = useMemo(
+    () => getOvertimeBalance(allEntries, allVacations, settings, adjustments, today),
+    [allEntries, allVacations, settings, adjustments, today]
+  )
 
   const timelineEntries = (todayEntries || []).filter(e => e.startTime && e.endTime)
   let timelineStart = null
@@ -126,28 +82,20 @@ export default function Timer({ onShowDay, onShowVacations, onAddAbsence, onShow
   const timelineRange = timelineEnd && timelineStart ? timelineEnd - timelineStart : 1
   const usedVacationDays = yearVacations
     .filter(v => v.type === 'Urlaub')
-    .reduce((sum, v) => sum + countAbsenceWorkDays(v.startDate, v.endDate, workDays, yearVacations, v.id, v.halfDay), 0)
+    .reduce((sum, v) => sum + countAbsenceWorkDaysInYear(v, currentYear, workDays, allVacations), 0)
   const remainingVacationDays = vacationDaysTotal - usedVacationDays
-  const todayDate = toDateStr(new Date())
   const plannedFzaMinutes = (allVacations || [])
-    .filter(v => v.type === 'Freizeitausgleich' && v.startDate > todayDate)
+    .filter(v => v.type === 'Freizeitausgleich' && v.startDate > today)
     .reduce((sum, v) => {
-      const s = new Date(v.startDate)
-      const e = new Date(v.endDate)
+      // Tageweise, weil sich das Soll durch Teilzeit ändern kann; Feiertage kosten nichts
       let mins = 0
-      for (let d = new Date(s); d <= e; d.setDate(d.getDate() + 1)) {
-        const dow = d.getDay() === 0 ? 7 : d.getDay()
-        if (workDays.includes(dow)) mins += v.halfDay ? dailyTargetMin / 2 : dailyTargetMin
+      for (let d = new Date(v.startDate + 'T12:00:00'); toDateStr(d) <= v.endDate; d.setDate(d.getDate() + 1)) {
+        const ds = toDateStr(d)
+        mins += countAbsenceWorkDays(ds, ds, workDays, allVacations, v.id, v.halfDay) * getDailyTargetForDate(ds, settings)
       }
       return sum + mins
     }, 0)
   const overtimeAfterFza = overtimeBalance - plannedFzaMinutes
-
-  const [showFzaDetail, setShowFzaDetail] = useState(false)
-  const [showPastFza, setShowPastFza] = useState(false)
-  const fzaEntries = (allVacations || []).filter(v => v.type === 'Freizeitausgleich')
-  const futureFza = fzaEntries.filter(v => v.startDate > todayDate)
-  const pastFza = fzaEntries.filter(v => v.startDate <= todayDate)
 
   return (
     <div className="page">
@@ -159,7 +107,7 @@ export default function Timer({ onShowDay, onShowVacations, onAddAbsence, onShow
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '3px 0' }}>
           <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Zeitkonto</span>
           <span style={{ fontSize: 16, fontWeight: 600, color: overtimeBalance >= 0 ? 'var(--green)' : 'var(--red)' }}>
-            {overtimeBalance >= 0 ? '+' : ''}{formatDuration(Math.abs(overtimeBalance))}
+            {formatSigned(overtimeBalance)}
           </span>
         </div>
         {plannedFzaMinutes > 0 && (<>
@@ -174,7 +122,7 @@ export default function Timer({ onShowDay, onShowVacations, onAddAbsence, onShow
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '3px 0' }}>
             <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Verfügbar</span>
             <span style={{ fontSize: 14, fontWeight: 600, color: overtimeAfterFza >= 0 ? 'var(--green)' : 'var(--red)' }}>
-              {overtimeAfterFza >= 0 ? '+' : ''}{formatDuration(Math.abs(overtimeAfterFza))}
+              {formatSigned(overtimeAfterFza)}
             </span>
           </div>
         </>)}
@@ -191,6 +139,16 @@ export default function Timer({ onShowDay, onShowVacations, onAddAbsence, onShow
           {remainingVacationDays}/{vacationDaysTotal}
         </span>
       </button>
+
+      {/* Vergessene Einträge */}
+      {forgottenEntries.map(e => (
+        <button key={e.id} onClick={() => setEditingEntry(e)} style={{
+          width: '100%', background: 'rgba(255, 159, 10, 0.12)', borderRadius: 12, padding: '10px 14px',
+          marginBottom: 12, border: '1px solid var(--orange)', cursor: 'pointer', color: 'var(--text)', textAlign: 'left', fontSize: 13,
+        }}>
+          ⚠ {e.type === 'pause' ? 'Pause' : 'Arbeitszeit'} vom {new Date(e.date + 'T12:00:00').toLocaleDateString('de-DE')} ab {formatTime(e.startTime)} wurde nicht beendet. <span style={{ color: 'var(--orange)', fontWeight: 600 }}>Nachtragen</span>
+        </button>
+      ))}
 
       {/* Timer display */}
       <div style={{ textAlign: 'center', marginTop: 0, marginBottom: 8 }}>
@@ -276,7 +234,7 @@ export default function Timer({ onShowDay, onShowVacations, onAddAbsence, onShow
           flex: 1, background: 'var(--card)', borderRadius: 12, padding: 12, textAlign: 'center',
         }}>
           <div style={{ fontSize: 20, fontWeight: 600, color: diffColor }}>
-            {diffSign}{formatDuration(Math.abs(diffMin))}
+            {formatSigned(diffMin)}
           </div>
           <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 4 }}>Differenz</div>
         </div>
@@ -292,8 +250,8 @@ export default function Timer({ onShowDay, onShowVacations, onAddAbsence, onShow
       {(settings?.restPeriodsEnabled || settings?.mandatoryBreaksEnabled) && (todayEntries || []).length > 0 && (() => {
         const lastEnd = [...(todayEntries || [])].filter(e => e.endTime).map(e => new Date(e.endTime).getTime()).sort().reverse()[0]
         const restUntil = lastEnd ? new Date(lastEnd + MIN_REST_HOURS * 3600000) : null
-        const requiredPause = getRequiredPause(totalWorkedMin * 60)
-        const nearMax = totalWorkedMin > MAX_WORK_MINUTES - 60
+        const requiredPause = getRequiredPause(rawWorkedMin)
+        const nearMax = rawWorkedMin > MAX_WORK_MINUTES - 60
         const showRest = settings?.restPeriodsEnabled
         const showBreaks = settings?.mandatoryBreaksEnabled
         const hasContent = (showRest && restUntil && status === 'idle') || (showRest && nearMax && status === 'running') || (showBreaks && requiredPause > 0 && pauseMin < requiredPause)
@@ -309,7 +267,7 @@ export default function Timer({ onShowDay, onShowVacations, onAddAbsence, onShow
             {showRest && nearMax && status === 'running' && (
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, padding: '2px 0' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>🛏 Max. Arbeitszeit</span>
-                <span style={{ color: 'var(--red)' }}>10h erreicht!</span>
+                <span style={{ color: 'var(--red)' }}>{rawWorkedMin >= MAX_WORK_MINUTES ? '10h erreicht!' : `noch ${Math.ceil(MAX_WORK_MINUTES - rawWorkedMin)}min`}</span>
               </div>
             )}
             {showBreaks && requiredPause > 0 && pauseMin < requiredPause && (
@@ -402,93 +360,11 @@ export default function Timer({ onShowDay, onShowVacations, onAddAbsence, onShow
         </button>
       </div>
 
-      {/* Freizeitausgleich Detail */}
-      {showFzaDetail && (
-        <div style={{
-          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', zIndex: 300,
-          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
-        }}>
-          <div style={{ background: 'var(--card)', borderRadius: 16, padding: 24, width: '100%', maxWidth: 400, maxHeight: '80vh', overflowY: 'auto' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <h2 style={{ fontSize: 18, fontWeight: 700, margin: 0 }}>Freizeitausgleich</h2>
-              <button onClick={() => setShowFzaDetail(false)} style={{
-                width: 36, height: 36, borderRadius: 18, border: 'none', background: '#3a3a3c', color: 'var(--text)', fontSize: 16, cursor: 'pointer',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-              }}>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
-              </button>
-            </div>
-
-            <div style={{ background: 'var(--bg-input)', borderRadius: 10, padding: 12, marginBottom: 16 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0' }}>
-                <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Überstunden aktuell</span>
-                <span style={{ fontSize: 14, fontWeight: 600, color: overtimeBalance >= 0 ? 'var(--green)' : 'var(--red)' }}>
-                  {overtimeBalance >= 0 ? '+' : ''}{formatDuration(Math.abs(overtimeBalance))}
-                </span>
-              </div>
-              {plannedFzaDays > 0 && (<>
-                <div style={{ borderBottom: '1px solid var(--divider)', margin: '4px 0' }} />
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0' }}>
-                  <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Geplant abzufeiern</span>
-                  <span style={{ fontSize: 14, fontWeight: 500, color: 'var(--orange)' }}>-{formatDuration(plannedFzaMinutes)}</span>
-                </div>
-                <div style={{ borderBottom: '1px solid var(--divider)', margin: '4px 0' }} />
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0' }}>
-                  <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Verbleibend</span>
-                  <span style={{ fontSize: 14, fontWeight: 600, color: overtimeAfterFza >= 0 ? 'var(--green)' : 'var(--red)' }}>
-                    {overtimeAfterFza >= 0 ? '+' : ''}{formatDuration(Math.abs(overtimeAfterFza))}
-                  </span>
-                </div>
-              </>)}
-            </div>
-
-            {futureFza.length > 0 && (
-              <div style={{ marginBottom: 16 }}>
-                <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 8 }}>Geplant</div>
-                {futureFza.map(v => (
-                  <div key={v.id} style={{ background: 'var(--bg-input)', borderRadius: 10, padding: '10px 14px', marginBottom: 6 }}>
-                    <div style={{ fontWeight: 500, fontSize: 14 }}>
-                      {new Date(v.startDate).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })}
-                      {v.startDate !== v.endDate && ` – ${new Date(v.endDate).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })}`}
-                    </div>
-                    {v.note && <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>{v.note}</div>}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {pastFza.length > 0 && (
-              <div>
-                <button onClick={() => setShowPastFza(!showPastFza)} style={{
-                  background: 'none', border: 'none', color: 'var(--blue)', fontSize: 13, cursor: 'pointer', padding: 0, marginBottom: 8,
-                }}>
-                  {showPastFza ? '▼' : '►'} Vergangene ({pastFza.length})
-                </button>
-                {showPastFza && pastFza.map(v => (
-                  <div key={v.id} style={{ background: 'var(--bg-input)', borderRadius: 10, padding: '10px 14px', marginBottom: 6, opacity: 0.6 }}>
-                    <div style={{ fontWeight: 500, fontSize: 14 }}>
-                      {new Date(v.startDate).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })}
-                      {v.startDate !== v.endDate && ` – ${new Date(v.endDate).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })}`}
-                    </div>
-                    {v.note && <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>{v.note}</div>}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {fzaEntries.length === 0 && (
-              <div style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: 20 }}>
-                Kein Freizeitausgleich eingetragen
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
       {editingEntry && (
         <EditEntryModal
           entry={editingEntry}
-          date={today}
+          date={editingEntry.date}
+          needsEnd={forgottenEntries.some(e => e.id === editingEntry.id)}
           onClose={() => setEditingEntry(null)}
           onDelete={async () => {
             await db.timeEntries.delete(editingEntry.id)

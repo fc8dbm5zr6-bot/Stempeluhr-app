@@ -2,7 +2,7 @@ import { useState, useRef } from 'react'
 import { useSettings, useTimeEntries, useAllVacations } from '../hooks/useTimeEntries'
 import { db } from '../db'
 import {
-  formatDuration, formatTime, calculateDailyTarget, calculateWorkedMinutes,
+  formatDuration, formatSigned, formatTime, getDailyTargetForDate, getDayBalance, calculateWorkedMinutes, calculateRawWorkedMinutes,
   calculatePauseMinutes, getWeekdayNameDE, formatDateDE, isVacationDay, getVacationType,
   getRequiredPause, MAX_WORK_MINUTES,
 } from '../utils/calculations'
@@ -27,12 +27,11 @@ export default function DayDetail({ date, onClose }) {
   const entries = useTimeEntries(date)
   const settings = useSettings()
   const [editEntry, setEditEntry] = useState(null)
-  const [showAddForm, setShowAddForm] = useState(false)
   const allVacations = useAllVacations()
   const viewDate = new Date(date + 'T12:00:00')
   const isVac = isVacationDay(viewDate, allVacations || [])
   const vacType = getVacationType(viewDate, allVacations || [])
-  const vacEntry = (allVacations || []).find(v => date >= v.startDate && date <= v.endDate)
+  const vacEntry = (allVacations || []).find(v => v.type === vacType && date >= v.startDate && date <= v.endDate)
   const touchStart = useRef(null)
   const handleTouchStart = (e) => { touchStart.current = e.touches[0].clientX }
   const handleTouchEnd = (e) => {
@@ -42,16 +41,15 @@ export default function DayDetail({ date, onClose }) {
     touchStart.current = null
   }
 
-  const dailyTargetMin = settings ? calculateDailyTarget(settings.weeklyHours, settings.workDays) : 480
-  const dailyTarget = dailyTargetMin / 60
-
   const sortedEntries = [...(entries || [])].sort((a, b) =>
     new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
   )
-  const workEntries = sortedEntries.filter(e => e.type === 'work' && e.endTime)
   const workedMin = calculateWorkedMinutes(sortedEntries)
   const pauseMin = calculatePauseMinutes(sortedEntries)
-  const diffMin = workedMin - dailyTargetMin
+  const rawWorkedMin = calculateRawWorkedMinutes(sortedEntries)
+  const fullTargetMin = getDailyTargetForDate(date, settings)
+  const { target, balance: diffMin } = getDayBalance(date, workedMin, allVacations, settings?.workDays || [1, 2, 3, 4, 5], fullTargetMin)
+  const dailyTargetMin = target || fullTargetMin
   const percent = dailyTargetMin > 0 ? Math.round((workedMin / dailyTargetMin) * 100) : 0
 
   const dayName = getWeekdayNameDE(viewDate)
@@ -91,7 +89,6 @@ export default function DayDetail({ date, onClose }) {
   }
 
   async function addManualEntry() {
-    const now = new Date()
     const start = new Date(date + 'T09:00:00').toISOString()
     const end = new Date(date + 'T17:00:00').toISOString()
     await db.timeEntries.add({
@@ -118,7 +115,7 @@ export default function DayDetail({ date, onClose }) {
             <div style={{ fontSize: 14, color: 'var(--text-secondary)' }}>{dateStr}</div>
           </div>
           <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: 14, fontWeight: 500 }}>{dailyTarget}Std.</div>
+            <div style={{ fontSize: 14, fontWeight: 500 }}>{String(Math.round(dailyTargetMin / 60 * 100) / 100).replace('.', ',')}Std.</div>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Arbeitszeit</div>
           </div>
         </div>
@@ -134,7 +131,9 @@ export default function DayDetail({ date, onClose }) {
               {vacType === 'Freizeitausgleich' ? '⏱ Freizeitausgleich' : vacType}
             </span>
             <button onClick={async () => {
-              if (vacEntry && confirm(`${vacType} löschen?`)) {
+              if (vacEntry && confirm(vacEntry.startDate === vacEntry.endDate
+                ? `${vacType} löschen?`
+                : `${vacType} vom ${formatDateDE(vacEntry.startDate)} bis ${formatDateDE(vacEntry.endDate)} komplett löschen?`)) {
                 await db.vacations.delete(vacEntry.id)
               }
             }} style={{
@@ -145,7 +144,7 @@ export default function DayDetail({ date, onClose }) {
         )}
         {!isVac && (
           <button onClick={async () => {
-            const type = prompt('Abwesenheit eintragen:\n1 = Urlaub\n2 = Freizeitausgleich\n3 = Krankheit\n4 = Feiertag')
+            const type = prompt('Abwesenheit eintragen:\n1 = Urlaub\n2 = Freizeitausgleich\n3 = Krankheit\n4 = Elternzeit\n5 = Sonderurlaub\n6 = Feiertag')
             const types = { '1': 'Urlaub', '2': 'Freizeitausgleich', '3': 'Krankheit', '4': 'Elternzeit', '5': 'Sonderurlaub', '6': 'Feiertag' }
             if (types[type]) {
               await db.vacations.add({ startDate: date, endDate: date, type: types[type], note: '' })
@@ -161,7 +160,7 @@ export default function DayDetail({ date, onClose }) {
         <div style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
           <Tile label="Gearbeitet" value={formatDuration(workedMin)} />
           <Tile label="Differenz"
-            value={`${diffMin >= 0 ? '+' : ''}${formatDuration(Math.abs(diffMin))}`}
+            value={formatSigned(diffMin)}
             valueColor={diffMin >= 0 ? 'var(--green)' : 'var(--red)'}
           />
           <Tile label="Pause" value={formatDuration(pauseMin)} />
@@ -182,9 +181,9 @@ export default function DayDetail({ date, onClose }) {
               }} style={{ background: 'none', border: 'none', color: 'var(--blue)', fontSize: 12, cursor: 'pointer' }}>Aktivieren</button>
             </div>
           )
-          const req = getRequiredPause(workedMin)
+          const req = getRequiredPause(rawWorkedMin)
           const pauseDeficit = settings?.mandatoryBreaksEnabled && req > 0 && pauseMin < req ? Math.ceil(req - pauseMin) : 0
-          const overMax = settings?.restPeriodsEnabled && workedMin > MAX_WORK_MINUTES
+          const overMax = settings?.restPeriodsEnabled && rawWorkedMin > MAX_WORK_MINUTES
           if (!pauseDeficit && !overMax) return null
           return (
             <div style={{ background: 'rgba(255, 159, 10, 0.1)', borderRadius: 10, padding: '10px 14px', marginBottom: 12 }}>

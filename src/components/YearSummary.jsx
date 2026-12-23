@@ -2,8 +2,7 @@ import { useState, useRef } from 'react'
 import { db } from '../db'
 import { useSettings } from '../hooks/useTimeEntries'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { getWorkingDaysInMonth, toDateStr, calculateWorkedMinutes, getDayEntries, formatDuration, countAbsenceWorkDays } from '../utils/calculations'
-import { getFeiertage } from '../utils/feiertage'
+import { getWorkingDaysInMonth, toDateStr, calculateWorkedMinutes, getDayEntries, formatDuration, countAbsenceWorkDaysInYear } from '../utils/calculations'
 
 export default function YearSummary({ onClose }) {
   const [year, setYear] = useState(new Date().getFullYear())
@@ -12,7 +11,6 @@ export default function YearSummary({ onClose }) {
   const vacationDaysPerYear = settings?.vacationDaysPerYear || 30
   const overrides = settings?.vacationOverrides || {}
   const vacationBudget = overrides[String(year)] !== undefined ? overrides[String(year)] : vacationDaysPerYear
-  const bundesland = settings?.bundesland || 'NW'
 
   const allEntries = useLiveQuery(() => db.timeEntries.toArray(), [], [])
   const allVacations = useLiveQuery(() => db.vacations.toArray(), [], [])
@@ -25,7 +23,7 @@ export default function YearSummary({ onClose }) {
   const daysWorked = new Set()
   let totalWorkedMin = 0
   ;(allEntries || []).forEach(e => {
-    if (e.date && e.date.startsWith(String(year))) {
+    if (e.type === 'work' && e.date && e.date.startsWith(String(year))) {
       daysWorked.add(e.date)
     }
   })
@@ -42,11 +40,11 @@ export default function YearSummary({ onClose }) {
     totalWorkedMin += calculateWorkedMinutes(dayEntries)
   })
 
-  const yearVacs = (allVacations || []).filter(v => v.startDate.startsWith(String(year)) || v.endDate.startsWith(String(year)))
+  const yearVacs = (allVacations || []).filter(v => v.startDate <= `${year}-12-31` && v.endDate >= `${year}-01-01`)
 
   function countDays(type) {
     return yearVacs.filter(v => v.type === type).reduce((sum, v) => {
-      return sum + countAbsenceWorkDays(v.startDate, v.endDate, workDays, yearVacs, v.id, v.halfDay)
+      return sum + countAbsenceWorkDaysInYear(v, year, workDays, yearVacs)
     }, 0)
   }
 
@@ -56,7 +54,6 @@ export default function YearSummary({ onClose }) {
   const elternzeitTage = countDays('Elternzeit')
   const sonderurlaubTage = countDays('Sonderurlaub')
   const feiertage = countDays('Feiertag')
-  const feiertageListe = getFeiertage(year, bundesland)
 
   const urlaubRest = vacationBudget - urlaubTage
   const abwesenheitGesamt = urlaubTage + krankTage + fzaTage + elternzeitTage + sonderurlaubTage + feiertage
@@ -64,9 +61,7 @@ export default function YearSummary({ onClose }) {
 
   const [showMissing, setShowMissing] = useState(false)
 
-  const today = new Date()
-  const isCurrentYear = year === today.getFullYear()
-  const lastRelevantDate = isCurrentYear ? today : new Date(year, 11, 31)
+  const todayDate = toDateStr(new Date())
 
   function isVacDay(dateStr) {
     return yearVacs.some(v => dateStr >= v.startDate && dateStr <= v.endDate)
@@ -78,8 +73,8 @@ export default function YearSummary({ onClose }) {
   if (firstEntry) {
     for (const dateStr of yearDates) {
       if (dateStr < firstEntry) continue
-      if (new Date(dateStr) > lastRelevantDate) continue
-      const dateObj = new Date(dateStr)
+      if (dateStr >= todayDate) continue // heute kann noch gestempelt werden
+      const dateObj = new Date(dateStr + 'T12:00:00')
       const dow = dateObj.getDay() === 0 ? 7 : dateObj.getDay()
       if (!workDays.includes(dow)) continue
       if (isVacDay(dateStr)) continue
@@ -89,10 +84,8 @@ export default function YearSummary({ onClose }) {
 
   const startedLate = firstEntry && firstEntry > `${year}-01-10`
   const isIncomplete = missingDays.length > 0 || !firstEntry || startedLate
-  const firstMonthTracked = firstEntry ? parseInt(firstEntry.split('-')[1]) : null
-  const MONTH_NAMES_SHORT = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez']
 
-  const fmt = v => v % 1 !== 0 ? v.toFixed(1) : String(v)
+  const fmt = v => v % 1 !== 0 ? v.toFixed(1).replace('.', ',') : String(v)
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}

@@ -1,101 +1,81 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { db } from '../db'
 import { todayStr } from '../utils/calculations'
 import { useLiveQuery } from 'dexie-react-hooks'
 
-export function useTimer() {
-  const [status, setStatus] = useState('idle')
-  const [currentEntryId, setCurrentEntryId] = useState(null)
-  const [tick, setTick] = useState(0)
-  const intervalRef = useRef(null)
+// Ein offener Eintrag vom Vortag läuft so lange weiter (Nachtschicht).
+// Danach gilt er als vergessen und muss nachgetragen werden.
+const MAX_SHIFT_MS = 16 * 3600000
 
+export function useTimer() {
+  const [now, setNow] = useState(() => Date.now())
+  const busy = useRef(false)
   const today = todayStr()
 
-  const todayEntries = useLiveQuery(
-    () => db.timeEntries.where('date').equals(today).toArray(),
+  const openEntries = useLiveQuery(
+    () => db.timeEntries.filter(e => !e.endTime && !!e.startTime && e.date <= today).toArray(),
     [today],
     []
   )
 
-  const openEntry = useMemo(
-    () => todayEntries.find(e => !e.endTime),
-    [todayEntries]
+  const isActive = e => e.date === today || now - new Date(e.startTime).getTime() < MAX_SHIFT_MS
+  const openEntry = openEntries.find(e => e.date === today) || openEntries.find(isActive) || null
+  const forgottenEntries = openEntries.filter(e => !isActive(e))
+
+  // Über Mitternacht bleibt der Tag angezeigt, an dem der laufende Eintrag begonnen hat
+  const activeDate = openEntry?.date || today
+  const todayEntries = useLiveQuery(
+    () => db.timeEntries.where('date').equals(activeDate).toArray(),
+    [activeDate],
+    []
   )
 
+  const status = !openEntry ? 'idle' : openEntry.type === 'pause' ? 'paused' : 'running'
+  const openId = openEntry?.id ?? null
+
   useEffect(() => {
-    const handleVisibility = () => {
-      if (!document.hidden) setTick(t => t + 1)
-    }
-    const handleFocus = () => setTick(t => t + 1)
-    document.addEventListener('visibilitychange', handleVisibility)
-    window.addEventListener('focus', handleFocus)
+    const update = () => { if (!document.hidden) setNow(Date.now()) }
+    const interval = setInterval(update, 1000)
+    document.addEventListener('visibilitychange', update)
+    window.addEventListener('focus', update)
     return () => {
-      document.removeEventListener('visibilitychange', handleVisibility)
-      window.removeEventListener('focus', handleFocus)
+      clearInterval(interval)
+      document.removeEventListener('visibilitychange', update)
+      window.removeEventListener('focus', update)
     }
   }, [])
 
-  useEffect(() => {
-    if (openEntry) {
-      setCurrentEntryId(openEntry.id)
-      setStatus(openEntry.type === 'pause' ? 'paused' : 'running')
-      if (!intervalRef.current) {
-        intervalRef.current = setInterval(() => setTick(t => t + 1), 1000)
-      }
-    } else if (todayEntries.length > 0 && !openEntry) {
-      if (status !== 'idle') setStatus('idle')
+  const elapsed = openEntry
+    ? Math.max(0, Math.floor((now - new Date(openEntry.startTime).getTime()) / 1000))
+    : 0
+
+  // Beendet den laufenden Eintrag und beginnt optional den nächsten – beides oder nichts
+  const switchTo = useCallback(async (type) => {
+    if (busy.current) return
+    busy.current = true
+    try {
+      const time = new Date().toISOString()
+      await db.transaction('rw', db.timeEntries, async () => {
+        if (openId === null && type) {
+          // Doppeltippen auf Start darf keinen zweiten Eintrag anlegen
+          const open = await db.timeEntries.where('date').equals(todayStr()).filter(e => !e.endTime).count()
+          if (open > 0) return
+        }
+        if (openId !== null) await db.timeEntries.update(openId, { endTime: time })
+        if (type) {
+          await db.timeEntries.add({ date: todayStr(), startTime: time, endTime: null, type, comment: '' })
+        }
+      })
+      setNow(Date.now())
+    } finally {
+      busy.current = false
     }
-    return () => {}
-  }, [openEntry, todayEntries.length])
+  }, [openId])
 
-  useEffect(() => {
-    return () => clearInterval(intervalRef.current)
-  }, [])
+  const start = useCallback(() => switchTo('work'), [switchTo])
+  const pause = useCallback(() => switchTo('pause'), [switchTo])
+  const resume = useCallback(() => switchTo('work'), [switchTo])
+  const stop = useCallback(() => switchTo(null), [switchTo])
 
-  const elapsed = useMemo(() => {
-    if (!openEntry) return 0
-    return Math.max(0, Math.floor((Date.now() - new Date(openEntry.startTime).getTime()) / 1000))
-  }, [openEntry, tick])
-
-  const start = useCallback(async () => {
-    const now = new Date().toISOString()
-    const id = await db.timeEntries.add({
-      date: today, startTime: now, endTime: null, type: 'work', comment: '',
-    })
-    setCurrentEntryId(id)
-    setStatus('running')
-    clearInterval(intervalRef.current)
-    intervalRef.current = setInterval(() => setTick(t => t + 1), 1000)
-  }, [today])
-
-  const pause = useCallback(async () => {
-    const now = new Date().toISOString()
-    if (currentEntryId) await db.timeEntries.update(currentEntryId, { endTime: now })
-    const id = await db.timeEntries.add({
-      date: today, startTime: now, endTime: null, type: 'pause', comment: '',
-    })
-    setCurrentEntryId(id)
-    setStatus('paused')
-  }, [currentEntryId, today])
-
-  const resume = useCallback(async () => {
-    const now = new Date().toISOString()
-    if (currentEntryId) await db.timeEntries.update(currentEntryId, { endTime: now })
-    const id = await db.timeEntries.add({
-      date: today, startTime: now, endTime: null, type: 'work', comment: '',
-    })
-    setCurrentEntryId(id)
-    setStatus('running')
-  }, [currentEntryId, today])
-
-  const stop = useCallback(async () => {
-    const now = new Date().toISOString()
-    if (currentEntryId) await db.timeEntries.update(currentEntryId, { endTime: now })
-    setCurrentEntryId(null)
-    setStatus('idle')
-    clearInterval(intervalRef.current)
-    intervalRef.current = null
-  }, [currentEntryId])
-
-  return { status, elapsed, todayEntries, start, pause, resume, stop, today }
+  return { status, elapsed, now, openEntry, forgottenEntries, todayEntries, start, pause, resume, stop, today }
 }

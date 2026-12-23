@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react'
 import { db } from '../db'
-import { useVacations, useSettings } from '../hooks/useTimeEntries'
-import { countAbsenceWorkDays } from '../utils/calculations'
+import { useVacations, useAllVacations, useSettings } from '../hooks/useTimeEntries'
+import { countAbsenceWorkDays, countAbsenceWorkDaysInYear } from '../utils/calculations'
 
 const TYPES = ['Urlaub', 'Freizeitausgleich', 'Krankheit', 'Elternzeit', 'Sonderurlaub', 'Feiertag']
 
@@ -13,6 +13,7 @@ export default function VacationManager({ onClose }) {
   const [editingOverride, setEditingOverride] = useState(false)
   const [overrideValue, setOverrideValue] = useState('')
   const vacations = useVacations(year)
+  const allVacations = useAllVacations()
   const settings = useSettings()
 
   const workDays = settings?.workDays || [1, 2, 3, 4, 5]
@@ -23,11 +24,11 @@ export default function VacationManager({ onClose }) {
 
   const usedVacation = (vacations || [])
     .filter(v => v.type === 'Urlaub')
-    .reduce((sum, v) => sum + countAbsenceWorkDays(v.startDate, v.endDate, workDays, vacations, v.id, v.halfDay), 0)
+    .reduce((sum, v) => sum + countAbsenceWorkDaysInYear(v, year, workDays, allVacations), 0)
 
   const usedFZA = (vacations || [])
     .filter(v => v.type === 'Freizeitausgleich')
-    .reduce((sum, v) => sum + countAbsenceWorkDays(v.startDate, v.endDate, workDays, vacations, v.id, v.halfDay), 0)
+    .reduce((sum, v) => sum + countAbsenceWorkDaysInYear(v, year, workDays, allVacations), 0)
 
   const remainingVacation = vacationDaysTotal - usedVacation
 
@@ -65,18 +66,18 @@ export default function VacationManager({ onClose }) {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0' }}>
           <span style={{ fontSize: 14, color: 'var(--text-secondary)' }}>Genereller Anspruch</span>
           {editingOverride !== 'default' ? (
-            <button onClick={() => setEditingOverride('default')} style={{
+            <button onClick={() => { setOverrideValue(String(defaultDays)); setEditingOverride('default') }} style={{
               background: 'none', border: 'none', color: 'var(--text)', fontSize: 14, fontWeight: 500, cursor: 'pointer', padding: 0,
             }}>{defaultDays} Tage ✎</button>
           ) : (
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-              <input type="number" value={overrideValue || defaultDays}
+              <input type="number" value={overrideValue}
                 onChange={e => setOverrideValue(e.target.value)}
                 style={{ width: 60, padding: '6px 8px', background: 'var(--bg-input)', border: '1px solid var(--divider)', borderRadius: 6, color: 'var(--text)', fontSize: 14, textAlign: 'center', outline: 'none' }}
                 min={0} max={365}
               />
               <button onClick={async () => {
-                const val = parseInt(overrideValue)
+                const val = parseFloat(overrideValue)
                 if (!isNaN(val) && val > 0) await db.settings.update(settings.id, { vacationDaysPerYear: val })
                 setEditingOverride(false)
               }} style={{ background: 'var(--green)', border: 'none', color: '#000', borderRadius: 6, padding: '6px 10px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>OK</button>
@@ -102,7 +103,7 @@ export default function VacationManager({ onClose }) {
                   min={0} max={365}
                 />
                 <button onClick={async () => {
-                  const val = parseInt(overrideValue)
+                  const val = parseFloat(overrideValue)
                   if (!isNaN(val) && val >= 0) {
                     const total = val + usedVacation
                     const newOverrides = { ...overrides, [String(year)]: total }
@@ -157,13 +158,13 @@ export default function VacationManager({ onClose }) {
                 background: type === 'Freizeitausgleich' ? 'var(--orange)' : 'var(--blue)',
                 color: '#fff', borderRadius: 12, padding: '2px 10px', fontSize: 13, fontWeight: 600,
               }}>
-                {grouped[type].reduce((s, v) => s + countAbsenceWorkDays(v.startDate, v.endDate, workDays, vacations, v.id, v.halfDay), 0)}
+                {grouped[type].reduce((s, v) => s + countAbsenceWorkDaysInYear(v, year, workDays, allVacations), 0)}
               </span>
             </div>
             {grouped[type].map(v => {
               const start = new Date(v.startDate)
               const end = new Date(v.endDate)
-              const wd = countAbsenceWorkDays(v.startDate, v.endDate, workDays, vacations, v.id, v.halfDay)
+              const wd = countAbsenceWorkDays(v.startDate, v.endDate, workDays, allVacations, v.id, v.halfDay)
               return (
                 <button
                   key={v.id}
@@ -198,10 +199,13 @@ export default function VacationManager({ onClose }) {
         <VacationForm
           vacation={editVac}
           workDays={workDays}
-          halfDaysGifted={settings?.halfDaysGifted || false}
-          existingVacations={vacations}
+          existingVacations={allVacations}
           onSave={async (data) => {
-            const overlapping = (vacations || []).filter(v =>
+            if (!data.startDate || !data.endDate) {
+              alert('Bitte zuerst einen Zeitraum im Kalender antippen.')
+              return
+            }
+            const overlapping = (allVacations || []).filter(v =>
               v.type === data.type && v.id !== editVac?.id &&
               v.startDate <= data.endDate && v.endDate >= data.startDate
             )
@@ -211,6 +215,7 @@ export default function VacationManager({ onClose }) {
                 const allEnds = [data.endDate, ...overlapping.map(v => v.endDate)]
                 data.startDate = allStarts.sort()[0]
                 data.endDate = allEnds.sort().reverse()[0]
+                if (data.startDate !== data.endDate) data.halfDay = false
                 for (const ov of overlapping) await db.vacations.delete(ov.id)
               }
             }
@@ -261,7 +266,7 @@ export default function VacationManager({ onClose }) {
   )
 }
 
-function VacationForm({ vacation, onSave, onDelete, onCancel, workDays: wd, halfDaysGifted, existingVacations }) {
+function VacationForm({ vacation, onSave, onDelete, onCancel, workDays: wd, existingVacations }) {
   const workDays = wd || [1, 2, 3, 4, 5]
   const [type, setType] = useState(vacation?.type || 'Urlaub')
   const [startDate, setStartDate] = useState(vacation?.startDate || null)
@@ -304,7 +309,7 @@ function VacationForm({ vacation, onSave, onDelete, onCancel, workDays: wd, half
   }
 
   function countFormWorkDays() {
-    return countAbsenceWorkDays(startDate, endDate, workDays, existingVacations, null, halfDay)
+    return countAbsenceWorkDays(startDate, endDate, workDays, existingVacations, vacation?.id, halfDay)
   }
 
   return (

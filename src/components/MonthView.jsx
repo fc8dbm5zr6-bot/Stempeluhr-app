@@ -2,10 +2,10 @@ import { useState, useMemo, useRef, useEffect } from 'react'
 import { db } from '../db'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useSettings, useMonthEntries } from '../hooks/useTimeEntries'
-import { startOfWeek, addDays, getISOWeek, format } from 'date-fns'
+import { addDays } from 'date-fns'
 import {
-  getWeekNumber, getDayAbsence, getDayBalance, countAbsenceWorkDays, formatDayCount, formatDuration, calculateDailyTarget, getDayEntries,
-  calculateWorkedMinutes, getMonthWeeks, getVacationType, toDateStr,
+  getWeekNumber, getDayAbsence, getDayBalance, countAbsenceWorkDays, formatDayCount, formatDuration, formatSigned, getDailyTargetForDate, getDayEntries,
+  calculateWorkedMinutes, calculateLiveMinutes, getMonthMondays, getVacationType, toDateStr,
 } from '../utils/calculations'
 
 const MONTH_NAMES = [
@@ -36,18 +36,12 @@ export default function MonthView({ onSelectWeek, onAddAbsence }) {
   // Alle Jahre laden, damit Abwesenheiten über den Jahreswechsel mitzählen
   const vacations = useLiveQuery(() => db.vacations.orderBy('startDate').toArray(), [], [])
 
-  const dailyTarget = settings ? calculateDailyTarget(settings.weeklyHours, settings.workDays) : 480
   const workDays = settings?.workDays || [1, 2, 3, 4, 5]
   const todayStr = toDateStr(new Date())
   const weeklyTargetHours = (settings?.weeklyHours || 40)
 
-  const weeks = getMonthWeeks(year, month)
-
-  const weekData = weeks.map(weekNum => {
-    const jan4 = new Date(year, 0, 4)
-    const jan4Week = getISOWeek(jan4)
-    const refDate = addDays(jan4, (weekNum - jan4Week) * 7)
-    const monday = startOfWeek(refDate, { weekStartsOn: 1 })
+  const weekData = getMonthMondays(year, month).map(monday => {
+    const weekNum = getWeekNumber(monday)
     const dates = Array.from({ length: 7 }, (_, i) => addDays(monday, i))
 
     let workedMin = 0
@@ -56,6 +50,7 @@ export default function MonthView({ onSelectWeek, onAddAbsence }) {
 
     dates.forEach(date => {
       const dateStr = toDateStr(date)
+      const dailyTarget = getDailyTargetForDate(date, settings)
       const dayEntries = getDayEntries(allEntries, dateStr)
       const worked = calculateWorkedMinutes(dayEntries)
       const dow = date.getDay() === 0 ? 7 : date.getDay()
@@ -72,7 +67,7 @@ export default function MonthView({ onSelectWeek, onAddAbsence }) {
       workedMin += worked
       if (dateStr === todayStr) {
         const openEntry = dayEntries.find(e => !e.endTime && e.type === 'work')
-        if (openEntry) workedMin += (now - new Date(openEntry.startTime).getTime()) / 60000
+        workedMin += calculateLiveMinutes(openEntry, now)
       }
     })
 
@@ -97,9 +92,9 @@ export default function MonthView({ onSelectWeek, onAddAbsence }) {
     let worked = calculateWorkedMinutes(dayEntries)
     if (dateStr === todayStr) {
       const openEntry = dayEntries.find(e => !e.endTime && e.type === 'work')
-      if (openEntry) worked += (now - new Date(openEntry.startTime).getTime()) / 60000
+      worked += calculateLiveMinutes(openEntry, now)
     }
-    const { target, balance } = getDayBalance(dateStr, worked, vacations, workDays, dailyTarget)
+    const { target, balance } = getDayBalance(dateStr, worked, vacations, workDays, getDailyTargetForDate(dateStr, settings))
     totalWorked += worked
     totalSoll += target
     diffTotal += balance
@@ -109,13 +104,10 @@ export default function MonthView({ onSelectWeek, onAddAbsence }) {
     }
   }
 
-  const monthVacations = (vacations || []).filter(v => {
-    const vs = new Date(v.startDate)
-    const ve = new Date(v.endDate)
-    const ms = new Date(year, month, 1)
-    const me = new Date(year, month + 1, 0)
-    return vs <= me && ve >= ms
-  })
+  const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}`
+  const monthVacations = (vacations || []).filter(v =>
+    v.startDate <= `${monthPrefix}-${daysInMonth}` && v.endDate >= `${monthPrefix}-01`
+  )
 
   const touchStart = useRef(null)
   const [slideDir, setSlideDir] = useState(null)
@@ -136,8 +128,6 @@ export default function MonthView({ onSelectWeek, onAddAbsence }) {
     }
     touchStart.current = null
   }
-
-  const targetLinePct = (weeklyTargetHours / MAX_HOURS) * 100
 
   return (
     <div className="page" onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
@@ -219,7 +209,7 @@ export default function MonthView({ onSelectWeek, onAddAbsence }) {
         <Row label="Sollstunden bis jetzt" value={formatDuration(sollBisJetzt)} />
         <Divider />
         <Row label="Differenz"
-          value={`${diffSoFar >= 0 ? '+' : ''}${formatDuration(Math.abs(diffSoFar))}`}
+          value={formatSigned(diffSoFar)}
           valueColor={diffSoFar >= 0 ? 'var(--green)' : 'var(--red)'}
         />
       </div>
@@ -231,7 +221,7 @@ export default function MonthView({ onSelectWeek, onAddAbsence }) {
         <Row label="Sollstunden" value={formatDuration(totalSoll)} />
         <Divider />
         <Row label="Differenz"
-          value={`${diffTotal >= 0 ? '+' : ''}${formatDuration(Math.abs(diffTotal))}`}
+          value={formatSigned(diffTotal)}
           valueColor={diffTotal >= 0 ? 'var(--green)' : 'var(--red)'}
         />
       </div>
@@ -416,6 +406,7 @@ function EditVacModal({ vac, onClose, workDays, allVacations }) {
                 const allE = [endDate, ...overlapping.map(v => v.endDate)]
                 data.startDate = allS.sort()[0]
                 data.endDate = allE.sort().reverse()[0]
+                if (data.startDate !== data.endDate) data.halfDay = false
                 for (const ov of overlapping) await db.vacations.delete(ov.id)
               }
             }

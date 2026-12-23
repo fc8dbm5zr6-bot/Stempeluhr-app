@@ -80,14 +80,10 @@ export function getFeiertage(year, bundesland = 'NW') {
     all.push({ date: `${year}-11-01`, name: 'Allerheiligen' })
   }
   if (bundesland === 'SN') {
+    // Mittwoch vor dem 23. November
     const nov23 = new Date(year, 10, 23)
-    let bbt = new Date(year, 10, 23 - ((nov23.getDay() + 3) % 7))
+    const bbt = addDays(nov23, -(((nov23.getDay() + 3) % 7) + 1))
     all.push({ date: fmt(bbt), name: 'Buß- und Bettag' })
-  }
-  if (['BE', 'HB', 'HH', 'MV', 'NI', 'SH', 'TH', 'SN', 'ST', 'BB'].includes(bundesland)) {
-    if (!['SN', 'ST', 'BB'].includes(bundesland) || year >= 2019) {
-      // Frauentag for Berlin, Weltkindertag for Thüringen
-    }
   }
   if (bundesland === 'BE') {
     all.push({ date: `${year}-03-08`, name: 'Internationaler Frauentag' })

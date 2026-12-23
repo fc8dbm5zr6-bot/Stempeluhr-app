@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { useSettings } from '../hooks/useTimeEntries'
-import { db } from '../db'
-import { exportAll, importAll } from '../utils/csv'
+import { useSettings, useOvertimeAdjustments } from '../hooks/useTimeEntries'
+import { db, initDefaults } from '../db'
+import { exportAll, importAll, saveImport } from '../utils/csv'
 import { useLiveQuery } from 'dexie-react-hooks'
 import VacationManager from './VacationManager'
 import OvertimeAccount from './OvertimeAccount'
@@ -10,6 +10,8 @@ import PartTimeManager from './PartTimeManager'
 import { getFeiertage, getBundeslaender } from '../utils/feiertage'
 import { toDateStr } from '../utils/calculations'
 import { isWebApp, reloadWithUpdate } from '../utils/appUpdate'
+
+const APP_VERSION = '1.4.2'
 
 const DAY_LABELS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
 const DAY_VALUES = [1, 2, 3, 4, 5, 6, 7]
@@ -26,6 +28,8 @@ export default function Settings() {
   const [showTheme, setShowTheme] = useState(false)
   const [themeMode, setThemeMode] = useState(() => { try { return localStorage.getItem('themeMode') || 'system' } catch { return 'system' } })
 
+  const [hoursDraft, setHoursDraft] = useState(null)
+  const adjustments = useOvertimeAdjustments()
   const allEntries = useLiveQuery(() => db.timeEntries.toArray()) || []
   const allVacations = useLiveQuery(() => db.vacations.toArray()) || []
 
@@ -44,7 +48,7 @@ export default function Settings() {
   }
 
   async function handleExport() {
-    exportAll(allEntries, allVacations, settings)
+    exportAll(allEntries, allVacations, settings, adjustments)
   }
 
   async function handleImport() {
@@ -54,24 +58,21 @@ export default function Settings() {
     input.onchange = async (e) => {
       const file = e.target.files?.[0]
       if (!file) return
-      const { entries, vacations, settings: importedSettings } = await importAll(file)
-      let msg = []
-      if (entries.length > 0) {
-        await db.timeEntries.bulkAdd(entries)
-        msg.push(`${entries.length} Zeiteinträge`)
+      try {
+        const data = await importAll(file)
+        const added = await saveImport(db, data)
+        const msg = []
+        if (added.entries > 0) msg.push(`${added.entries} Zeiteinträge`)
+        if (added.vacations > 0) msg.push(`${added.vacations} Abwesenheiten`)
+        if (added.adjustments > 0) msg.push(`${added.adjustments} Korrekturen`)
+        if (added.partTimePeriods > 0) msg.push(`${added.partTimePeriods} Teilzeit-Zeiträume`)
+        if (data.settings) msg.push('Einstellungen')
+        const skipped = added.skipped > 0 ? `\n${added.skipped} bereits vorhandene Einträge übersprungen` : ''
+        alert((msg.length > 0 ? `Importiert: ${msg.join(', ')}` : 'Keine neuen Daten gefunden') + skipped)
+      } catch (err) {
+        console.error('Import fehlgeschlagen:', err)
+        alert('Import fehlgeschlagen. Es wurde nichts geändert.')
       }
-      if (vacations.length > 0) {
-        await db.vacations.bulkAdd(vacations)
-        msg.push(`${vacations.length} Abwesenheiten`)
-      }
-      if (importedSettings) {
-        const current = await db.settings.toCollection().first()
-        if (current) {
-          await db.settings.update(current.id, importedSettings)
-        }
-        msg.push('Einstellungen')
-      }
-      alert(msg.length > 0 ? `Importiert: ${msg.join(', ')}` : 'Keine Daten gefunden')
     }
     input.click()
   }
@@ -119,12 +120,15 @@ export default function Settings() {
           })()}
           <input
             type="number"
-            value={settings.weeklyHours}
-            onChange={e => {
-              const val = Number(e.target.value)
-              if (val === settings.weeklyHours || !val) return
-              setHoursChangeDialog(val)
+            value={hoursDraft ?? settings.weeklyHours}
+            onChange={e => setHoursDraft(e.target.value)}
+            onBlur={() => {
+              // Erst nach dem Tippen fragen, nicht schon bei der ersten Ziffer
+              const val = Number(hoursDraft)
+              setHoursDraft(null)
+              if (val > 0 && val !== settings.weeklyHours) setHoursChangeDialog(val)
             }}
+            onKeyDown={e => { if (e.key === 'Enter') e.target.blur() }}
             style={inputStyle}
             min={0}
             max={168}
@@ -180,7 +184,7 @@ export default function Settings() {
               for (const ft of feiertage) {
                 const exists = existing.some(v => v.startDate === ft.date && v.endDate === ft.date)
                 if (!exists) {
-                  await db.vacations.add({ startDate: ft.date, endDate: ft.date, type: 'Feiertag', note: ft.name })
+                  await db.vacations.add({ startDate: ft.date, endDate: ft.date, type: 'Feiertag', note: ft.name, halfDay: ft.halfDay || false })
                   added++
                 }
               }
@@ -423,7 +427,8 @@ export default function Settings() {
             await db.vacations.clear()
             await db.overtimeAdjustments.clear()
             await db.settings.clear()
-            const { initDefaults } = await import('../db')
+            // Sonst würden die Feiertage bis zum nächsten Halbjahr fehlen
+            try { localStorage.removeItem('lastFeiertagSync') } catch {}
             await initDefaults()
             alert('Alle Daten gelöscht und zurückgesetzt.')
           }
@@ -441,13 +446,13 @@ export default function Settings() {
             style={{ background: 'none', border: 'none', color: 'inherit', font: 'inherit', cursor: 'pointer', padding: '8px 20px' }}
           >
             <div style={{ fontWeight: 600 }}>Stempeluhr</div>
-            <div>Version 1.4.1</div>
+            <div>Version {APP_VERSION}</div>
             <div style={{ color: 'var(--blue)', marginTop: 4 }}>{updating ? 'Wird geladen …' : '↻ Neueste Version laden'}</div>
           </button>
         ) : (
           <>
             <div style={{ fontWeight: 600 }}>Stempeluhr</div>
-            <div>Version 1.4.1</div>
+            <div>Version {APP_VERSION}</div>
           </>
         )}
       </div>
@@ -473,12 +478,15 @@ export default function Settings() {
                 background: 'var(--orange)', color: '#fff', fontSize: 15, fontWeight: 600, cursor: 'pointer',
               }}>Rückwirkend</button>
               <button onClick={async () => {
-                const periods = settings.partTimePeriods || []
-                const today = toDateStr(new Date())
-                const oldHours = settings.weeklyHours
-                periods.push({ startDate: '2020-01-01', endDate: today, hours: oldHours, note: `Vorherige Arbeitszeit`, id: Date.now() })
-                await updateSetting('partTimePeriods', periods)
-                await updateSetting('weeklyHours', hoursChangeDialog)
+                const yesterday = new Date()
+                yesterday.setDate(yesterday.getDate() - 1)
+                await db.settings.update(settings.id, {
+                  weeklyHours: hoursChangeDialog,
+                  partTimePeriods: [
+                    ...(settings.partTimePeriods || []),
+                    { startDate: '2020-01-01', endDate: toDateStr(yesterday), hours: settings.weeklyHours, note: 'Vorherige Arbeitszeit', id: Date.now() },
+                  ],
+                })
                 setHoursChangeDialog(null)
               }} style={{
                 padding: '14px 0', borderRadius: 10, border: 'none',

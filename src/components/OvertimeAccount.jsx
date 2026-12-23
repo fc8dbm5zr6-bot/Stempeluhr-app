@@ -2,10 +2,7 @@ import { useState, useRef } from 'react'
 import { db } from '../db'
 import { useSettings } from '../hooks/useTimeEntries'
 import { useLiveQuery } from 'dexie-react-hooks'
-import {
-  formatDuration, calculateDailyTarget, calculateWorkedMinutes,
-  getWorkingDaysInMonth, isVacationDay, getVacationType, getDayAbsence, getDayEntries, toDateStr,
-} from '../utils/calculations'
+import { formatDuration, formatSigned, getMonthlyBalances, toDateStr } from '../utils/calculations'
 
 export default function OvertimeAccount({ onClose }) {
   const settings = useSettings()
@@ -16,47 +13,7 @@ export default function OvertimeAccount({ onClose }) {
   const [adjHours, setAdjHours] = useState('')
   const [adjNote, setAdjNote] = useState('')
 
-  const dailyTarget = settings ? calculateDailyTarget(settings.weeklyHours, settings.workDays) : 480
-  const workDays = settings?.workDays || [1, 2, 3, 4, 5]
-
-  const months = getMonthsFromEntries(allEntries)
-  const allDates = allEntries.filter(e => e.date).map(e => e.date).sort()
-  const firstEntryDate = allDates.length > 0 ? allDates[0] : null
-  const today = new Date()
-
-  const monthData = months.map(({ year, month }) => {
-    const daysInMonth = new Date(year, month + 1, 0).getDate()
-    let workingDays = 0
-    let workedMin = 0
-    let vacDays = 0
-
-    for (let d = 1; d <= daysInMonth; d++) {
-      const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
-      const dateObj = new Date(year, month, d)
-      if (firstEntryDate && dateStr < firstEntryDate) continue
-      if (dateObj > today) continue
-      const dow = dateObj.getDay() === 0 ? 7 : dateObj.getDay()
-      const vac = getDayAbsence(dateStr, allVacations)
-      const vacType = vac ? vac.type : null
-      const dayEntries = getDayEntries(allEntries, dateStr)
-
-      if (vacType === 'Krankheit') {
-        // Sick: neutral
-      } else if (vacType) {
-        if (workDays.includes(dow)) {
-          if (vac.halfDay) workingDays += 0.5
-        }
-        workedMin += calculateWorkedMinutes(dayEntries)
-      } else {
-        if (workDays.includes(dow)) workingDays++
-        workedMin += calculateWorkedMinutes(dayEntries)
-      }
-    }
-
-    const sollMin = workingDays * dailyTarget
-    const diffMin = workedMin - sollMin
-    return { year, month, workedMin, sollMin, diffMin }
-  })
+  const monthData = getMonthlyBalances(allEntries, allVacations, settings, toDateStr(new Date()))
 
   const totalDiff = monthData.reduce((s, m) => s + m.diffMin, 0)
   const totalAdj = adjustments.reduce((s, a) => s + a.hours * 60, 0)
@@ -65,10 +22,10 @@ export default function OvertimeAccount({ onClose }) {
   const MONTH_NAMES = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez']
 
   async function addAdjustment() {
-    const hours = parseFloat(adjHours)
+    const hours = parseFloat(adjHours.replace(',', '.'))
     if (isNaN(hours)) return
     await db.overtimeAdjustments.add({
-      date: `${new Date().getFullYear()}-${String(new Date().getMonth()+1).padStart(2,'0')}-${String(new Date().getDate()).padStart(2,'0')}`,
+      date: toDateStr(new Date()),
       hours,
       note: adjNote,
     })
@@ -102,7 +59,7 @@ export default function OvertimeAccount({ onClose }) {
           fontSize: 36, fontWeight: 700,
           color: balance >= 0 ? 'var(--green)' : 'var(--red)',
         }}>
-          {balance >= 0 ? '+' : ''}{formatDuration(Math.abs(Math.round(balance)))}
+          {formatSigned(balance)}
         </div>
       </div>
 
@@ -130,7 +87,7 @@ export default function OvertimeAccount({ onClose }) {
                   color: m.diffMin >= 0 ? 'var(--green)' : 'var(--red)',
                   minWidth: 70, textAlign: 'right',
                 }}>
-                  {m.diffMin >= 0 ? '+' : ''}{formatDuration(Math.abs(m.diffMin))}
+                  {formatSigned(m.diffMin)}
                 </span>
               </div>
             </div>
@@ -272,32 +229,6 @@ const circleBtnStyle = {
   width: 50, height: 50, borderRadius: 25, border: 'none',
   background: '#3a3a3c', color: 'var(--text)', fontSize: 22,
   cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-}
-
-function getMonthsFromEntries(entries) {
-  const set = new Set()
-  entries.forEach(e => {
-    if (e.date) {
-      const [y, m] = e.date.split('-')
-      set.add(`${y}-${m}`)
-    }
-  })
-  return [...set].sort().map(s => {
-    const [y, m] = s.split('-')
-    return { year: Number(y), month: Number(m) - 1 }
-  })
-}
-
-function countVacationWorkDays(year, month, vacations, workDays) {
-  let count = 0
-  const daysInMonth = new Date(year, month + 1, 0).getDate()
-  for (let d = 1; d <= daysInMonth; d++) {
-    const date = new Date(year, month, d)
-    const dow = date.getDay() === 0 ? 7 : date.getDay()
-    if (!workDays.includes(dow)) continue
-    if (isVacationDay(date, vacations)) count++
-  }
-  return count
 }
 
 const inputStyle = {

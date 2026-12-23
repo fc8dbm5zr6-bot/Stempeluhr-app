@@ -36,6 +36,19 @@ export async function initDefaults() {
     }
   }
 
+  // Buß- und Bettag wurde früher auf den Donnerstag statt Mittwoch gelegt
+  try {
+    const wrong = await db.vacations.where('type').equals('Feiertag')
+      .filter(v => v.note === 'Buß- und Bettag' && new Date(v.startDate + 'T12:00:00').getDay() === 4)
+      .toArray()
+    for (const v of wrong) {
+      const ft = getFeiertage(Number(v.startDate.slice(0, 4)), 'SN').find(f => f.name === v.note)
+      await db.vacations.update(v.id, { startDate: ft.date, endDate: ft.date })
+    }
+  } catch (e) {
+    console.error('Feiertag-Korrektur fehlgeschlagen:', e)
+  }
+
   // Feiertage automatisch synchronisieren (Jan + Jul, für laufendes + 2 Folgejahre)
   try {
     const now = new Date()

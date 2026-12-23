@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react'
 import { db } from '../db'
 import { useSettings } from '../hooks/useTimeEntries'
+import { formatTime } from '../utils/calculations'
 
 function getMultipliers(settings) {
   const vals = settings?.multipliers || [1, 1.25, 1.5, 2]
@@ -11,10 +12,11 @@ function getMultipliers(settings) {
   }))
 }
 
-export default function EditEntryModal({ entry, date, onClose, onDelete }) {
+export default function EditEntryModal({ entry, date, onClose, onDelete, needsEnd = false }) {
   const settings = useSettings()
   const MULTIPLIERS = getMultipliers(settings)
-  const isRunning = !entry.endTime
+  // needsEnd: vergessener Eintrag, dessen Endzeit nachgetragen wird
+  const isRunning = !entry.endTime && !needsEnd
   const startDate = new Date(entry.startTime)
   const endDate = entry.endTime ? new Date(entry.endTime) : null
 
@@ -57,9 +59,20 @@ export default function EditEntryModal({ entry, date, onClose, onDelete }) {
   }
 
   async function handleSave() {
-    const [sh, sm] = startStr.split(':').map(Number)
+    if (!startStr) return
+    if (needsEnd && !endStr) {
+      alert('Bitte eine Endzeit eintragen.')
+      return
+    }
+    const oldStart = new Date(entry.startTime)
     const [y, mo, d] = date.split('-').map(Number)
-    const newStart = new Date(y, mo - 1, d, sh, sm, 0, 0)
+    // Unveränderte Zeiten behalten ihre Sekunden
+    const toDate = (str, original) => {
+      const [h, m] = str.split(':').map(Number)
+      const keep = original && formatTime(original) === str
+      return new Date(y, mo - 1, d, h, m, keep ? original.getSeconds() : 0, keep ? original.getMilliseconds() : 0)
+    }
+    const newStart = toDate(startStr, oldStart)
 
     const updates = {
       startTime: newStart.toISOString(),
@@ -69,34 +82,41 @@ export default function EditEntryModal({ entry, date, onClose, onDelete }) {
     }
 
     if (!isRunning && endStr) {
-      const [eh, em] = endStr.split(':').map(Number)
-      const newEnd = new Date(y, mo - 1, d, eh, em, 0, 0)
-      if (newEnd <= newStart) newEnd.setDate(newEnd.getDate() + 1)
+      let newEnd = toDate(endStr, endDate)
+      if (endStr < startStr) newEnd.setDate(newEnd.getDate() + 1)
+      else if (newEnd < newStart) newEnd = newStart
       updates.endTime = newEnd.toISOString()
     }
 
-    await db.timeEntries.update(entry.id, updates)
-
-    // Adjust previous entry's endTime to match new startTime
-    const allToday = await db.timeEntries.where('date').equals(date).toArray()
-    const sorted = allToday
-      .filter(e => e.id !== entry.id && e.endTime)
+    // Frühere Einträge des Tages an die neue Startzeit anpassen
+    const earlier = (await db.timeEntries.where('date').equals(date).toArray())
+      .filter(e => e.id !== entry.id && e.endTime && new Date(e.startTime) <= oldStart)
       .sort((a, b) => new Date(a.startTime) - new Date(b.startTime))
-    const prev = sorted.filter(e => new Date(e.endTime) >= new Date(entry.startTime) && new Date(e.startTime) < newStart).pop()
-      || sorted.filter(e => new Date(e.endTime).getTime() === new Date(entry.startTime).getTime()).pop()
-    if (prev && new Date(prev.endTime).getTime() !== newStart.getTime()) {
-      if (newStart <= new Date(prev.startTime)) {
-        await db.timeEntries.delete(prev.id)
-      } else {
-        await db.timeEntries.update(prev.id, { endTime: newStart.toISOString() })
-      }
+    let covered = []
+    let trimmed = []
+    if (newStart < oldStart) {
+      covered = earlier.filter(e => new Date(e.startTime) >= newStart)
+      trimmed = earlier.filter(e => new Date(e.startTime) < newStart && new Date(e.endTime) > newStart)
+    } else if (newStart > oldStart) {
+      trimmed = earlier.filter(e => new Date(e.endTime) >= oldStart).slice(-1)
     }
+    const coveredWork = covered.filter(e => e.type === 'work')
+    if (coveredWork.length > 0) {
+      const list = coveredWork.map(e => `${formatTime(e.startTime)}–${formatTime(e.endTime)}`).join(', ')
+      if (!confirm(`Die neue Startzeit überdeckt frühere Arbeitszeiten (${list}). Diese Einträge werden gelöscht. Fortfahren?`)) return
+    }
+
+    await db.transaction('rw', db.timeEntries, async () => {
+      await db.timeEntries.update(entry.id, updates)
+      await db.timeEntries.bulkDelete(covered.map(e => e.id))
+      for (const e of trimmed) await db.timeEntries.update(e.id, { endTime: newStart.toISOString() })
+    })
 
     onClose()
   }
 
   const duration = (() => {
-    if (isRunning || !endStr) return 'läuft...'
+    if (!endStr) return isRunning ? 'läuft...' : 'Endzeit fehlt'
     const [sh, sm] = startStr.split(':').map(Number)
     const [eh, em] = endStr.split(':').map(Number)
     let mins = (eh * 60 + em) - (sh * 60 + sm)
@@ -109,9 +129,12 @@ export default function EditEntryModal({ entry, date, onClose, onDelete }) {
   })()
 
   const effectiveDuration = (() => {
+    if (isRunning || !endStr) return null
     const [sh, sm] = startStr.split(':').map(Number)
     const [eh, em] = endStr.split(':').map(Number)
-    const mins = Math.round(((eh * 60 + em) - (sh * 60 + sm)) * multiplier)
+    let raw = (eh * 60 + em) - (sh * 60 + sm)
+    if (raw < 0) raw += 1440
+    const mins = Math.round(raw * multiplier)
     if (mins <= 0) return null
     const h = Math.floor(mins / 60)
     const m = mins % 60
